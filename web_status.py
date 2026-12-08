@@ -106,6 +106,16 @@ def get_title_total(log_file_path):
     return None
 
 
+def elapsed_since(start_time):
+    if not start_time:
+        return None
+    try:
+        st = datetime.fromisoformat(start_time)
+        return int((datetime.now(timezone.utc) - st).total_seconds())
+    except Exception:
+        return None
+
+
 def get_status_data():
     active = []
     history = []
@@ -119,7 +129,23 @@ def get_status_data():
         except Exception:
             continue
 
-        if data.get("status") == "ripping":
+        if data.get("status") == "ripping" and data.get("kind") in ("audio", "data"):
+            # audiorip.sh / datarip.sh write their progress straight into the status file
+            active.append({
+                "kind": data.get("kind"),
+                "subtitle": data.get("subtitle"),
+                "drive": data.get("drive"),
+                "title": data.get("title"),
+                "start_time": data.get("start_time"),
+                "elapsed_seconds": elapsed_since(data.get("start_time")),
+                "current_op": data.get("current_op"),
+                "overall_op": data.get("overall_op"),
+                "title_pct": data.get("track_pct"),
+                "overall_pct": data.get("overall_pct"),
+                "title_current": data.get("track_current"),
+                "title_total": data.get("track_total"),
+            })
+        elif data.get("status") == "ripping":
             progress = parse_progress(data.get("progress_file", ""))
             prgv_max = progress["prgv_max"] or 65536
             title_pct = None
@@ -132,19 +158,12 @@ def get_status_data():
             title_total = get_title_total(data.get("log_file", ""))
 
             start_time = data.get("start_time")
-            elapsed = None
-            if start_time:
-                try:
-                    st = datetime.fromisoformat(start_time)
-                    elapsed = int((datetime.now(timezone.utc) - st).total_seconds())
-                except Exception:
-                    pass
-
             active.append({
+                "kind": "video",
                 "drive": data.get("drive"),
                 "title": data.get("title"),
                 "start_time": start_time,
-                "elapsed_seconds": elapsed,
+                "elapsed_seconds": elapsed_since(start_time),
                 "current_op": progress["prgc"],
                 "overall_op": progress["prgt"],
                 "title_pct": title_pct,
@@ -225,6 +244,7 @@ DASHBOARD_HTML = """\
   tr:last-child td { border-bottom: none; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
   .badge.complete { background: #1a4731; color: #3fb950; }
+  .badge.incomplete { background: #3d2e00; color: #d29922; }
   .badge.failed { background: #3d1a1a; color: #f85149; }
   #footer { font-size: 0.75rem; color: #484f58; margin-top: 24px; display: flex; gap: 16px; }
   #conn-status { color: #f0883e; }
@@ -275,10 +295,14 @@ DASHBOARD_HTML = """\
         <div class="card-title" x-text="r.title || 'Unknown'"></div>
         <button class="btn-eject" x-show="r.drive" @click="pendingEject = r.drive">Eject</button>
       </div>
-      <div class="card-drive" x-text="r.drive || ''"></div>
+      <div class="card-drive" x-text="(r.drive || '') + (r.subtitle ? ' \u00b7 ' + r.subtitle : '')"></div>
       <div class="title-counter" x-show="r.title_current != null" x-text="titleCounter(r)"></div>
-      <div class="progress-label"><span>Title progress</span><span x-text="fmtPct(r.title_pct)"></span></div>
-      <div class="progress-bar-bg"><div class="progress-bar-fill" :style="'width:' + clamp(r.title_pct) + '%'"></div></div>
+      <template x-if="r.kind !== 'data'">
+        <div>
+          <div class="progress-label"><span x-text="r.kind === 'audio' ? 'Track progress' : 'Title progress'"></span><span x-text="fmtPct(r.title_pct)"></span></div>
+          <div class="progress-bar-bg"><div class="progress-bar-fill" :style="'width:' + clamp(r.title_pct) + '%'"></div></div>
+        </div>
+      </template>
       <div class="progress-label"><span>Overall progress</span><span x-text="fmtPct(r.overall_pct)"></span></div>
       <div class="progress-bar-bg"><div class="progress-bar-fill overall" :style="'width:' + clamp(r.overall_pct) + '%'"></div></div>
       <template x-if="r.current_op">
@@ -305,7 +329,8 @@ DASHBOARD_HTML = """\
         <td x-text="fmtDur(r.duration_seconds)"></td>
         <td>
           <span class="badge complete" x-show="r.status === 'complete'">Complete</span>
-          <span class="badge failed" x-show="r.status !== 'complete'">Failed</span>
+          <span class="badge incomplete" x-show="r.status === 'incomplete'">Incomplete</span>
+          <span class="badge failed" x-show="r.status !== 'complete' && r.status !== 'incomplete'">Failed</span>
         </td>
       </tr>
     </template>
@@ -395,7 +420,7 @@ function dashboard() {
     },
     clamp(v) { return v != null ? Math.min(100, Math.max(0, v)) : 0; },
     titleCounter(r) {
-      return 'Title ' + r.title_current + (r.title_total != null ? ' of ' + r.title_total : '');
+      return (r.kind === 'audio' ? 'Track ' : 'Title ') + r.title_current + (r.title_total != null ? ' of ' + r.title_total : '');
     },
     diskClass() {
       if (!this.disk) return '';

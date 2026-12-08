@@ -24,6 +24,24 @@ if [ ! $? ]; then
         exit 1
 fi
 
+# Route the disc: audio CDs -> audiorip.sh (FLAC), data discs -> datarip.sh,
+# video discs (and anything detect_disc.sh can't classify) -> MakeMKV below.
+DISCTYPE="$(/bin/bash "$SCRIPTROOT/detect_disc.sh" "$SOURCEDRIVE")"
+echo "[INFO] $SOURCEDRIVE: detected $DISCTYPE disc"
+case "$DISCTYPE" in
+	audio)
+		AUDIORIP="$(awk '/^audiorip/' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
+		if [ "$AUDIORIP" = "false" ]; then
+			# MakeMKV can't read audio CDs, so don't hand it over; just eject.
+			echo "[INFO] $SOURCEDRIVE: Audio CD detected but audiorip=false in settings.cfg, ejecting"
+			eject "$SOURCEDRIVE"
+			exit 0
+		fi
+		exec /bin/bash "$SCRIPTROOT/audiorip.sh" "$SOURCEDRIVE" ;;
+	data)
+		exec /bin/bash "$SCRIPTROOT/datarip.sh" "$SOURCEDRIVE" ;;
+esac
+
 # Construct the arguments for later use
 if [[ $OUTPUTDIR == ""\~*"" ]]; then
 	if [[ $OUTPUTDIR == ""\~/*"" ]]; then
@@ -81,11 +99,6 @@ STATUSFILE="${SCRIPTROOT}/logs/status_$(basename $SOURCEDRIVE).json"
 PROGRESSFILE="${SCRIPTROOT}/logs/${NOWDATE}_${DISKTITLERAW}_progress.log"
 
 
-if [ -n "$SLACKWEBHOOK" ]; then
-	curl -s -o /dev/null -X POST -H 'Content-type: application/json' \
-		--data "{\"text\":\"Starting rip of *${DISKTITLERAW}* on \`${SOURCEDRIVE}\`\"}" \
-		"$SLACKWEBHOOK"
-fi
 python3 -c "
 import json
 with open('$STATUSFILE', 'w') as f:
@@ -104,6 +117,20 @@ echo "[INFO] $SOURCEDRIVE: Scanning disc for title information..."
 DISC_INFO_FILE=$(mktemp)
 makemkvcon --robot --minlength=0 info disc:"$SOURCEMMKVDRIVE" > "$DISC_INFO_FILE" 2>/dev/null
 DISC_TITLE_COUNT=$(grep '^TCOUNT:' "$DISC_INFO_FILE" | grep -o '[0-9]*' | tail -1)
+
+# detect_disc.sh couldn't list the filesystem (no isoinfo/7z); if MakeMKV finds
+# no titles at all, it's a data disc.
+if [ "$DISCTYPE" = "unknown" ] && [ "$DISC_TITLE_COUNT" = "0" ]; then
+	rm -f "$DISC_INFO_FILE"
+	echo "[INFO] $SOURCEDRIVE: MakeMKV found no video titles, treating as a data disc"
+	exec /bin/bash "$SCRIPTROOT/datarip.sh" "$SOURCEDRIVE"
+fi
+
+if [ -n "$SLACKWEBHOOK" ]; then
+	curl -s -o /dev/null -X POST -H 'Content-type: application/json' \
+		--data "{\"text\":\"Starting rip of *${DISKTITLERAW}* on \`${SOURCEDRIVE}\`\"}" \
+		"$SLACKWEBHOOK"
+fi
 
 USE_BACKUP=false
 if [[ "$DISC_TITLE_COUNT" =~ ^[0-9]+$ ]] && [ "$DISC_TITLE_COUNT" -gt 15 ]; then
