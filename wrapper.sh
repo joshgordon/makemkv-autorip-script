@@ -16,6 +16,7 @@ slackwebhook="$(setting slackwebhook)"
 webport="$(setting webport)"
 autoeject="$(setting autoeject)"
 webport="${webport:-8080}"
+case "$(setting tls)" in on|true|yes|1) webscheme=https ;; *) webscheme=http ;; esac
 
 
 # Update license key from settings.cfg to ~/.MakeMKV/settings.conf MANUALLY
@@ -53,12 +54,12 @@ echo "----------------------------"
 python3 "$scriptroot/web_status.py" &
 WEBPID=$!
 trap "kill $WEBPID 2>/dev/null" EXIT
-echo "[INFO] Status dashboard: http://$(hostname):${webport}"
+echo "[INFO] Status dashboard: ${webscheme}://$(hostname):${webport}"
 
 if [ -n "$slackwebhook" ]; then
 	drives_list=$(printf '`%s` ' "${drives[@]}")
 	curl -s -o /dev/null -X POST -H 'Content-type: application/json' \
-		--data "{\"text\":\"UltimateRip started on \`$(hostname)\`. Monitoring drives: ${drives_list} Dashboard: http://$(hostname):${webport}\"}" \
+		--data "{\"text\":\"UltimateRip started on \`$(hostname)\`. Monitoring drives: ${drives_list} Dashboard: ${webscheme}://$(hostname):${webport}\"}" \
 		"$slackwebhook"
 fi
 
