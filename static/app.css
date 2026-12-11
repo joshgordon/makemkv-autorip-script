@@ -59,3 +59,29 @@ tr:last-child td { border-bottom: none; }
 .card.stale { opacity: 0.55; }
 .stale-note { font-size: 0.78rem; color: #f85149; margin-bottom: 8px; }
 .node-name { color: #58a6ff; }
+
+/* header, banners, forms */
+.topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.topbar h1 { margin-bottom: 0; }
+.topnav { display: flex; gap: 8px; align-items: center; }
+.navlink { background: #21262d; border: 1px solid #30363d; color: #c9d1d9; font-size: 0.82rem; font-weight: 600; padding: 6px 12px; border-radius: 6px; cursor: pointer; text-decoration: none; font-family: inherit; }
+.navlink:hover, .navlink.active { background: #30363d; color: #e6edf3; }
+.banner { border-radius: 8px; padding: 10px 14px; font-size: 0.88rem; margin-bottom: 20px; line-height: 1.5; }
+.banner.warn { background: #3d2e00; border: 1px solid #9e6a03; color: #e3b341; }
+.banner.info { background: #0c2d6b; border: 1px solid #1f6feb; color: #a5c8ff; }
+.banner.ok { background: #1a4731; border: 1px solid #238636; color: #7ee787; }
+.banner a { color: inherit; font-weight: 600; }
+label { display: block; font-size: 0.82rem; color: #8b949e; margin: 14px 0 6px; }
+input[type=password], input[type=text], input[type=number], select {
+  width: 100%; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: #e6edf3;
+  font-size: 0.92rem; padding: 8px 10px; font-family: inherit; }
+input:focus, select:focus { outline: 2px solid #1f6feb; outline-offset: -1px; border-color: #1f6feb; }
+.btn-primary { background: #238636; border: 1px solid #2ea043; color: #fff; font-size: 0.9rem; font-weight: 600; padding: 8px 18px; border-radius: 6px; cursor: pointer; margin-top: 18px; font-family: inherit; }
+.btn-primary:hover { background: #2ea043; }
+.btn-primary:disabled { opacity: 0.6; cursor: default; }
+.form-error { color: #f85149; font-size: 0.85rem; margin-top: 12px; }
+.login-box { max-width: 360px; margin: 10vh auto 0; background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 28px; }
+.login-box h1 { margin-bottom: 4px; }
+.login-host { color: #8b949e; font-size: 0.85rem; margin-bottom: 8px; }
+.login-intro { color: #8b949e; font-size: 0.88rem; line-height: 1.5; margin-top: 12px; }
+.login-back { display: inline-block; margin-top: 18px; color: #58a6ff; font-size: 0.85rem; }
