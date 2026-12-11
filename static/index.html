@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UltimateRip Dashboard</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+<script defer src="/static/vendor/alpine.min.js"></script>
+</head>
+<body x-data="dashboard()" x-cloak>
+<h1><span class="dot"></span> UltimateRip Dashboard</h1>
+
+<div class="nodes" x-show="multi()">
+  <template x-for="n in nodes" :key="n.name">
+    <span class="node-chip" :class="{ offline: !n.online }" :title="n.online ? 'online' : 'no updates for ' + fmtDur(n.age)">
+      <span class="ndot"></span><span x-text="n.name"></span><span class="nself" x-show="n.self">(this host)</span>
+    </span>
+  </template>
+</div>
+
+<template x-for="d in disks" :key="(d.nodes || []).join(',') + d.path">
+  <div class="disk-bar">
+    <div class="disk-info">
+      <span class="disk-path"><span class="node-name" x-show="multi()" x-text="(d.nodes || []).join(', ') + ': '"></span><span x-text="d.path"></span></span>
+      <span x-text="diskSummary(d)"></span>
+    </div>
+    <div class="disk-bar-bg">
+      <div class="disk-bar-fill" :class="diskClass(d)" :style="'width:' + Math.min(100, d.pct_used) + '%'"></div>
+    </div>
+  </div>
+</template>
+
+<h2>Active Rips</h2>
+<div x-show="active.length === 0" class="no-active">No active rips.</div>
+<div class="cards" x-show="active.length > 0">
+  <template x-for="r in active" :key="(r.node || '') + '|' + r.drive">
+    <div class="card" :class="{ stale: r.stale }">
+      <div class="card-header">
+        <div class="card-title" x-text="r.title || 'Unknown'"></div>
+        <button class="btn-eject" x-show="r.drive && !r.stale" @click="pendingEject = { node: r.node, drive: r.drive }">Eject</button>
+      </div>
+      <div class="card-drive"><span class="node-name" x-show="multi()" x-text="r.node + ' \u00b7 '"></span><span x-text="(r.drive || '') + (r.subtitle ? ' \u00b7 ' + r.subtitle : '')"></span></div>
+      <div class="stale-note" x-show="r.stale">Host offline &mdash; last known state</div>
+      <div class="title-counter" x-show="r.title_current != null" x-text="titleCounter(r)"></div>
+      <template x-if="r.kind !== 'data'">
+        <div>
+          <div class="progress-label"><span x-text="r.kind === 'audio' ? 'Track progress' : 'Title progress'"></span><span x-text="fmtPct(r.title_pct)"></span></div>
+          <div class="progress-bar-bg"><div class="progress-bar-fill" :style="'width:' + clamp(r.title_pct) + '%'"></div></div>
+        </div>
+      </template>
+      <div class="progress-label"><span>Overall progress</span><span x-text="fmtPct(r.overall_pct)"></span></div>
+      <div class="progress-bar-bg"><div class="progress-bar-fill overall" :style="'width:' + clamp(r.overall_pct) + '%'"></div></div>
+      <template x-if="r.current_op">
+        <div><div class="op-label">Current operation</div><div class="op-value" x-text="r.current_op"></div></div>
+      </template>
+      <template x-if="r.overall_op">
+        <div><div class="op-label">Overall</div><div class="op-value" x-text="r.overall_op"></div></div>
+      </template>
+      <div class="elapsed" x-text="'Elapsed: ' + fmtDur(r.elapsed_seconds)"></div>
+    </div>
+  </template>
+</div>
+
+<h2>Recent Completions</h2>
+<div x-show="history.length === 0" class="no-active">No completed rips yet.</div>
+<table x-show="history.length > 0">
+  <thead><tr><th>Title</th><th x-show="multi()">Host</th><th>Drive</th><th>Started</th><th>Duration</th><th>Status</th></tr></thead>
+  <tbody>
+    <template x-for="r in history" :key="(r.node || '') + '|' + r.start_time + '|' + r.drive">
+      <tr>
+        <td x-text="r.title || '\u2014'"></td>
+        <td x-show="multi()" x-text="r.node || '\u2014'"></td>
+        <td x-text="r.drive || '\u2014'"></td>
+        <td x-text="fmtTime(r.start_time)"></td>
+        <td x-text="fmtDur(r.duration_seconds)"></td>
+        <td>
+          <span class="badge complete" x-show="r.status === 'complete'">Complete</span>
+          <span class="badge incomplete" x-show="r.status === 'incomplete'">Incomplete</span>
+          <span class="badge failed" x-show="r.status !== 'complete' && r.status !== 'incomplete'">Failed</span>
+        </td>
+      </tr>
+    </template>
+  </tbody>
+</table>
+
+<div id="footer">
+  <span x-text="lastUpdated"></span>
+  <span id="conn-status" x-text="connStatus"></span>
+</div>
+
+<div class="modal-overlay" :class="{ active: pendingEject }" @click.self="pendingEject = null">
+  <div class="modal">
+    <h3>Eject Drive?</h3>
+    <p>Are you sure you want to eject <span class="modal-drive" x-text="pendingEject ? pendingEject.drive : ''"></span><template x-if="pendingEject && multi()"><span> on <span class="modal-drive" x-text="pendingEject.node"></span></span></template>?</p>
+    <div class="modal-actions">
+      <button class="btn-cancel" @click="pendingEject = null">Cancel</button>
+      <button class="btn-confirm-eject" @click="doEject()">Eject</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

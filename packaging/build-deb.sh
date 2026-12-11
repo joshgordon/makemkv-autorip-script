@@ -42,6 +42,10 @@ done
 for f in common.sh cluster.py; do
 	install -m 0644 "$ROOT/$f" "$STAGE$APPDIR/$f"
 done
+# web UI: served as-is by web_status.py
+(cd "$ROOT" && find static -type f -print0) | while IFS= read -r -d '' f; do
+	install -D -m 0644 "$ROOT/$f" "$STAGE$APPDIR/$f"
+done
 ln -s /etc/$PKG/settings.cfg "$STAGE$APPDIR/settings.cfg"
 ln -s /var/log/$PKG "$STAGE$APPDIR/logs"
 
