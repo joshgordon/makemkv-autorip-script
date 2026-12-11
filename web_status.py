@@ -3,8 +3,10 @@
 
 import asyncio
 import json
+import logging
 import re
 import shutil
+import socket
 import subprocess
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -13,17 +15,22 @@ from pathlib import Path
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse, JSONResponse
 
+from cluster import TOKEN_HEADER, Cluster, token_ok
+
 SCRIPT_DIR = Path(__file__).parent
 LOGS_DIR = SCRIPT_DIR / "logs"
 SETTINGS_FILE = SCRIPT_DIR / "settings.cfg"
 
 connected: set[WebSocket] = set()
+node_watchers: set[WebSocket] = set()
 
 
 def read_setting(key):
+    # Match the key exactly, so e.g. "cluster" doesn't pick up "clusterpeers".
+    pattern = re.compile(rf"^{re.escape(key)}\s*=")
     try:
         for line in SETTINGS_FILE.read_text().splitlines():
-            if line.startswith(key):
+            if pattern.match(line):
                 val = line.split("=", 1)[1].split("#")[0].strip().strip('"')
                 return val
     except Exception:
@@ -116,12 +123,16 @@ def elapsed_since(start_time):
         return None
 
 
+NODE_NAME = read_setting("nodename") or socket.gethostname()
+
+
 def get_status_data():
+    """Snapshot of the rips on this host only."""
     active = []
     history = []
 
     if not LOGS_DIR.exists():
-        return {"active": active, "history": history, "disk": get_disk_usage()}
+        return {"node": NODE_NAME, "active": active, "history": history, "disk": get_disk_usage()}
 
     for f in LOGS_DIR.glob("status_*.json"):
         try:
@@ -132,6 +143,7 @@ def get_status_data():
         if data.get("status") == "ripping" and data.get("kind") in ("audio", "data"):
             # audiorip.sh / datarip.sh write their progress straight into the status file
             active.append({
+                "node": NODE_NAME,
                 "kind": data.get("kind"),
                 "subtitle": data.get("subtitle"),
                 "drive": data.get("drive"),
@@ -159,6 +171,7 @@ def get_status_data():
 
             start_time = data.get("start_time")
             active.append({
+                "node": NODE_NAME,
                 "kind": "video",
                 "drive": data.get("drive"),
                 "title": data.get("title"),
@@ -172,7 +185,7 @@ def get_status_data():
                 "title_total": title_total,
             })
         else:
-            history.append(data)
+            history.append(dict(data, node=NODE_NAME))
 
     history.sort(key=lambda x: x.get("start_time", ""), reverse=True)
     history = history[:10]
@@ -185,26 +198,53 @@ def get_status_data():
         except Exception:
             item["duration_seconds"] = None
 
-    return {"active": active, "history": history, "disk": get_disk_usage()}
+    return {"node": NODE_NAME, "active": active, "history": history, "disk": get_disk_usage()}
+
+
+# Latest local snapshot, refreshed once a second and shared by the dashboard
+# broadcast and the cluster (so the logs are read once per tick, not per peer).
+_local = {"node": NODE_NAME, "active": [], "history": [], "disk": None}
+
+
+def local_state():
+    return _local
+
+
+cluster = Cluster(read_setting, NODE_NAME, read_webport(), local_state)
+
+
+def dashboard_data():
+    return cluster.payload(_local)
+
+
+async def _send_all(sockets, data):
+    for ws in sockets.copy():
+        try:
+            await ws.send_json(data)
+        except Exception:
+            sockets.discard(ws)
 
 
 async def broadcaster():
+    global _local
     while True:
+        _local = await asyncio.to_thread(get_status_data)
+        if connected:
+            await _send_all(connected, dashboard_data())
+        if node_watchers:
+            await _send_all(node_watchers, _local)
         await asyncio.sleep(1)
-        if not connected:
-            continue
-        data = get_status_data()
-        for ws in connected.copy():
-            try:
-                await ws.send_json(data)
-            except Exception:
-                connected.discard(ws)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    asyncio.create_task(broadcaster())
+    global _local
+    _local = get_status_data()
+    task = asyncio.create_task(broadcaster())
+    await cluster.start()
     yield
+    task.cancel()
+    await cluster.stop()
 
 
 app = FastAPI(lifespan=lifespan)
@@ -270,32 +310,52 @@ DASHBOARD_HTML = """\
   .btn-cancel:hover { background: #30363d; }
   .btn-confirm-eject { background: #3d1a1a; border: 1px solid #f85149; color: #f85149; font-size: 0.85rem; font-weight: 600; padding: 7px 16px; border-radius: 6px; cursor: pointer; }
   .btn-confirm-eject:hover { background: #f85149; color: #fff; }
+  .nodes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+  .node-chip { display: inline-flex; align-items: center; gap: 6px; background: #161b22; border: 1px solid #30363d; border-radius: 14px; padding: 3px 12px; font-size: 0.8rem; color: #c9d1d9; }
+  .node-chip .ndot { width: 8px; height: 8px; border-radius: 50%; background: #3fb950; }
+  .node-chip.offline { color: #8b949e; }
+  .node-chip.offline .ndot { background: #f85149; }
+  .node-chip .nself { color: #8b949e; font-size: 0.72rem; }
+  .card.stale { opacity: 0.55; }
+  .stale-note { font-size: 0.78rem; color: #f85149; margin-bottom: 8px; }
+  .node-name { color: #58a6ff; }
 </style>
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3/dist/cdn.min.js"></script>
 </head>
 <body x-data="dashboard()" x-cloak>
 <h1><span class="dot"></span> MakeMKV AutoRip Dashboard</h1>
 
-<div x-show="disk" class="disk-bar">
-  <div class="disk-info">
-    <span class="disk-path" x-text="disk ? disk.path : ''"></span>
-    <span x-text="diskSummary()"></span>
-  </div>
-  <div class="disk-bar-bg">
-    <div class="disk-bar-fill" :class="diskClass()" :style="'width:' + (disk ? Math.min(100, disk.pct_used) : 0) + '%'"></div>
-  </div>
+<div class="nodes" x-show="multi()">
+  <template x-for="n in nodes" :key="n.name">
+    <span class="node-chip" :class="{ offline: !n.online }" :title="n.online ? 'online' : 'no updates for ' + fmtDur(n.age)">
+      <span class="ndot"></span><span x-text="n.name"></span><span class="nself" x-show="n.self">(this host)</span>
+    </span>
+  </template>
 </div>
+
+<template x-for="d in disks" :key="(d.nodes || []).join(',') + d.path">
+  <div class="disk-bar">
+    <div class="disk-info">
+      <span class="disk-path"><span class="node-name" x-show="multi()" x-text="(d.nodes || []).join(', ') + ': '"></span><span x-text="d.path"></span></span>
+      <span x-text="diskSummary(d)"></span>
+    </div>
+    <div class="disk-bar-bg">
+      <div class="disk-bar-fill" :class="diskClass(d)" :style="'width:' + Math.min(100, d.pct_used) + '%'"></div>
+    </div>
+  </div>
+</template>
 
 <h2>Active Rips</h2>
 <div x-show="active.length === 0" class="no-active">No active rips.</div>
 <div class="cards" x-show="active.length > 0">
-  <template x-for="r in active" :key="r.drive">
-    <div class="card">
+  <template x-for="r in active" :key="(r.node || '') + '|' + r.drive">
+    <div class="card" :class="{ stale: r.stale }">
       <div class="card-header">
         <div class="card-title" x-text="r.title || 'Unknown'"></div>
-        <button class="btn-eject" x-show="r.drive" @click="pendingEject = r.drive">Eject</button>
+        <button class="btn-eject" x-show="r.drive && !r.stale" @click="pendingEject = { node: r.node, drive: r.drive }">Eject</button>
       </div>
-      <div class="card-drive" x-text="(r.drive || '') + (r.subtitle ? ' \u00b7 ' + r.subtitle : '')"></div>
+      <div class="card-drive"><span class="node-name" x-show="multi()" x-text="r.node + ' \u00b7 '"></span><span x-text="(r.drive || '') + (r.subtitle ? ' \u00b7 ' + r.subtitle : '')"></span></div>
+      <div class="stale-note" x-show="r.stale">Host offline &mdash; last known state</div>
       <div class="title-counter" x-show="r.title_current != null" x-text="titleCounter(r)"></div>
       <template x-if="r.kind !== 'data'">
         <div>
@@ -319,11 +379,12 @@ DASHBOARD_HTML = """\
 <h2>Recent Completions</h2>
 <div x-show="history.length === 0" class="no-active">No completed rips yet.</div>
 <table x-show="history.length > 0">
-  <thead><tr><th>Title</th><th>Drive</th><th>Started</th><th>Duration</th><th>Status</th></tr></thead>
+  <thead><tr><th>Title</th><th x-show="multi()">Host</th><th>Drive</th><th>Started</th><th>Duration</th><th>Status</th></tr></thead>
   <tbody>
-    <template x-for="r in history" :key="r.start_time">
+    <template x-for="r in history" :key="(r.node || '') + '|' + r.start_time + '|' + r.drive">
       <tr>
         <td x-text="r.title || '\u2014'"></td>
+        <td x-show="multi()" x-text="r.node || '\u2014'"></td>
         <td x-text="r.drive || '\u2014'"></td>
         <td x-text="fmtTime(r.start_time)"></td>
         <td x-text="fmtDur(r.duration_seconds)"></td>
@@ -345,7 +406,7 @@ DASHBOARD_HTML = """\
 <div class="modal-overlay" :class="{ active: pendingEject }" @click.self="pendingEject = null">
   <div class="modal">
     <h3>Eject Drive?</h3>
-    <p>Are you sure you want to eject <span class="modal-drive" x-text="pendingEject"></span>?</p>
+    <p>Are you sure you want to eject <span class="modal-drive" x-text="pendingEject ? pendingEject.drive : ''"></span><template x-if="pendingEject && multi()"><span> on <span class="modal-drive" x-text="pendingEject.node"></span></span></template>?</p>
     <div class="modal-actions">
       <button class="btn-cancel" @click="pendingEject = null">Cancel</button>
       <button class="btn-confirm-eject" @click="doEject()">Eject</button>
@@ -359,6 +420,8 @@ function dashboard() {
     active: [],
     history: [],
     disk: null,
+    disks: [],
+    nodes: [],
     pendingEject: null,
     lastUpdated: '',
     connStatus: 'Connecting...',
@@ -375,6 +438,8 @@ function dashboard() {
           this.active = d.active || [];
           this.history = d.history || [];
           this.disk = d.disk || null;
+          this.disks = d.disks || (d.disk ? [d.disk] : []);
+          this.nodes = d.nodes || [];
           this.lastUpdated = 'Updated: ' + new Date().toLocaleTimeString();
         } catch(e) {}
       };
@@ -385,14 +450,16 @@ function dashboard() {
       ws.onerror = () => ws.close();
     },
 
+    multi() { return this.nodes.length > 1; },
+
     async doEject() {
-      const drive = this.pendingEject;
+      const { node, drive } = this.pendingEject;
       this.pendingEject = null;
       try {
         const resp = await fetch('/api/eject', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ drive })
+          body: JSON.stringify({ drive, node })
         });
         const data = await resp.json();
         if (!data.ok) console.error('Eject failed:', data.error);
@@ -422,13 +489,12 @@ function dashboard() {
     titleCounter(r) {
       return (r.kind === 'audio' ? 'Track ' : 'Title ') + r.title_current + (r.title_total != null ? ' of ' + r.title_total : '');
     },
-    diskClass() {
-      if (!this.disk) return '';
-      return this.disk.pct_used >= 90 ? 'danger' : this.disk.pct_used >= 75 ? 'warn' : '';
+    diskClass(d) {
+      if (!d) return '';
+      return d.pct_used >= 90 ? 'danger' : d.pct_used >= 75 ? 'warn' : '';
     },
-    diskSummary() {
-      if (!this.disk) return '';
-      const d = this.disk;
+    diskSummary(d) {
+      if (!d) return '';
       return this.fmtBytes(d.used) + ' used of ' + this.fmtBytes(d.total) + ' \u2014 ' + this.fmtBytes(d.free) + ' free (' + d.pct_used + '% used)';
     },
   };
@@ -446,7 +512,8 @@ async def dashboard():
 
 @app.get("/api/status")
 async def api_status():
-    return JSONResponse(get_status_data())
+    """Everything this dashboard shows (all nodes when clustered)."""
+    return JSONResponse(dashboard_data())
 
 
 @app.websocket("/ws")
@@ -454,7 +521,7 @@ async def ws_endpoint(websocket: WebSocket):
     await websocket.accept()
     connected.add(websocket)
     try:
-        await websocket.send_json(get_status_data())
+        await websocket.send_json(dashboard_data())
         async for _ in websocket.iter_text():
             pass  # ignore client messages, just keep connection alive
     except WebSocketDisconnect:
@@ -463,13 +530,51 @@ async def ws_endpoint(websocket: WebSocket):
         connected.discard(websocket)
 
 
+# ---- endpoints other dashboards read in cluster=peers mode ------------------
+# They only ever return this host's own rips, so peers can't loop.
+
+def _cluster_token(request_or_ws):
+    return request_or_ws.headers.get(TOKEN_HEADER) or request_or_ws.query_params.get("token")
+
+
+@app.get("/api/node")
+async def api_node(request: Request):
+    if not token_ok(cluster.token, _cluster_token(request)):
+        return JSONResponse({"error": "bad cluster token"}, status_code=403)
+    return JSONResponse(_local)
+
+
+@app.websocket("/ws/node")
+async def ws_node(websocket: WebSocket):
+    if not token_ok(cluster.token, _cluster_token(websocket)):
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    node_watchers.add(websocket)
+    try:
+        await websocket.send_json(_local)
+        async for _ in websocket.iter_text():
+            pass
+    except WebSocketDisconnect:
+        pass
+    finally:
+        node_watchers.discard(websocket)
+
+
 @app.post("/api/eject")
 async def api_eject(request: Request):
     body = await request.json()
     drive = body.get("drive", "")
+    node = body.get("node") or NODE_NAME
     # Only allow /dev/sr*, /dev/dvd*, /dev/cdrom* to prevent injection
     if not re.fullmatch(r"/dev/(sr\d+|dvd\w*|cdrom\w*)", drive):
         return JSONResponse({"ok": False, "error": "Invalid drive path"}, status_code=400)
+    if node != NODE_NAME:
+        # The drive is on another host: hand the request to that host's dashboard.
+        if not cluster.enabled:
+            return JSONResponse({"ok": False, "error": f"unknown node {node!r}"}, status_code=404)
+        ok, err = await cluster.forward_eject(node, drive)
+        return JSONResponse({"ok": ok, "error": err}, status_code=200 if ok else 502)
     try:
         subprocess.run(["eject", drive], check=True, timeout=10)
         return JSONResponse({"ok": True})
@@ -481,6 +586,7 @@ async def api_eject(request: Request):
 
 if __name__ == "__main__":
     import uvicorn
+    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
     port = read_webport()
     print(f"[INFO] Dashboard running at http://0.0.0.0:{port}", flush=True)
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")

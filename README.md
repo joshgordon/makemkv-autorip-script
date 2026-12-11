@@ -74,6 +74,25 @@ It shows active rips with per-title and overall progress bars, which title numbe
 apt install python3-fastapi uvicorn
 ```
 
+## Multiple ripping stations (cluster mode)
+If you have more than one ripping machine, their dashboards can be combined so any of them shows every drive on every host. This is off by default (`cluster=off`): a single machine works exactly as before and doesn't need any extra packages.
+
+Each host keeps ripping into its own `logs/` and runs its own dashboard. In cluster mode the dashboards also share their status. Each card and history row shows which host it came from, there's one disk bar per output volume (hosts writing to the same NAS share one bar), and **Eject** is forwarded to the host that owns the drive. A host that stops reporting shows as offline, with its rips greyed out, and is forgotten after 5 minutes.
+
+Give every host a unique `nodename` (the default is its hostname), then pick a mode:
+
+**`cluster=peers`: a fixed list of dashboards, over WebSockets.** List the other dashboards in `clusterpeers`, e.g. `clusterpeers=ripper2:8080, ripper3:8080`. This dashboard connects to each one's `/ws/node` WebSocket and merges what they send. Peers only send their own rips, so you can:
+* list every host on every host, so every dashboard shows everything, or
+* list them on one machine only. That machine can even have no drives: run `python3 web_status.py` there on its own.
+
+The hosts you list don't need cluster mode themselves (`cluster=off` is fine), but they do need the same `clustertoken` if one is set.
+No extra packages are needed beyond what uvicorn already uses for WebSockets (`python3-websockets`). Without it, peers are polled over HTTP instead.
+
+**`cluster=zmq`: automatic discovery over ZeroMQ.** Turn it on for every host and they find each other: each host broadcasts a small UDP beacon on the LAN (`clusterbeaconport`, default 5670), publishes its status on a ZeroMQ PUB socket (`clusterport`, default 5556), and subscribes to every host it hears from. Each status message also lists the hosts the sender can see, so a host that's only seeded with one other host (`clusterpeers=ripper1`) finds the rest from there. That covers routed networks and VLANs where broadcast doesn't reach. Use `clustername` to keep two clusters on one LAN apart.
+Required: `apt install python3-zmq`. Open TCP `clusterport` and UDP `clusterbeaconport` between hosts.
+
+**Security:** the dashboard has no login in either mode, the same as before. Anyone who can reach port 8080 can see the status and eject drives. Setting the same `clustertoken` on every host signs ZeroMQ messages (unsigned or wrongly signed ones are ignored) and makes `/ws/node` and `/api/node` refuse requests without the token. Keep the dashboard on a trusted network.
+
 # Note
 If you just want to rip a single disc with your predefined settings, you can call the autorip.sh-script directly, by passing the drive's location as an argument: `bash autorip.sh /dev/sr0`.
 This will rip the disc the same way as with the wrapper, but just once, without all the sweet automation.
