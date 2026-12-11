@@ -7,8 +7,8 @@
 # OUTDIR defaults to dist/. Needs only dpkg-deb, gzip and coreutils.
 #
 # Layout: the scripts go to /usr/lib/ultimaterip unchanged. They look for
-# settings.cfg and logs/ next to themselves, so those are symlinks to
-# /etc/ultimaterip/settings.cfg and /var/log/ultimaterip.
+# settings.cfg, logs/ and state/ next to themselves, so those are symlinks to
+# /etc/ultimaterip/settings.cfg, /var/log/ultimaterip and /var/lib/ultimaterip.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,7 +39,7 @@ install -d "$STAGE$APPDIR"
 for f in wrapper.sh autorip.sh audiorip.sh datarip.sh detect_disc.sh web_status.py; do
 	install -m 0755 "$ROOT/$f" "$STAGE$APPDIR/$f"
 done
-for f in common.sh cluster.py; do
+for f in common.sh cluster.py config.py; do
 	install -m 0644 "$ROOT/$f" "$STAGE$APPDIR/$f"
 done
 # web UI: served as-is by web_status.py
@@ -48,6 +48,7 @@ done
 done
 ln -s /etc/$PKG/settings.cfg "$STAGE$APPDIR/settings.cfg"
 ln -s /var/log/$PKG "$STAGE$APPDIR/logs"
+ln -s /var/lib/$PKG "$STAGE$APPDIR/state"   # web UI settings (settings.local.cfg) and other state
 
 install -d "$STAGE/usr/bin"
 ln -s ../lib/$PKG/wrapper.sh "$STAGE/usr/bin/$PKG"

@@ -1,8 +1,27 @@
 # Shared helpers for the rip scripts. Source after setting SCRIPTROOT.
 
-# setting KEY -> value from settings.cfg with comments, whitespace and quotes stripped
+# Settings come from two files, first match wins:
+#   state/settings.local.cfg  written by the web UI (a key that is present but
+#                             empty there deliberately overrides settings.cfg)
+#   settings.cfg              edited by hand (/etc/ultimaterip/settings.cfg
+#                             in the Debian package)
+# state/ is a symlink to /var/lib/ultimaterip in the package; in a git checkout
+# it's a plain directory next to the scripts.
+settings_files() {
+	echo "$SCRIPTROOT/state/settings.local.cfg"
+	echo "$SCRIPTROOT/settings.cfg"
+}
+
+# setting KEY -> value with comments, surrounding whitespace and quotes stripped
 setting() {
-	awk -v k="$1" '$0 ~ "^"k"[ \t]*=" ' "$SCRIPTROOT/settings.cfg" | head -1 | cut -d '=' -f2- | cut -f1 -d"#" | xargs
+	local f v
+	while IFS= read -r f; do
+		[ -r "$f" ] || continue
+		if v="$(awk -v k="$1" 'BEGIN { r = 1 } $0 ~ "^"k"[ \t]*=" { sub(/^[^=]*=/, ""); print; r = 0; exit } END { exit r }' "$f")"; then
+			printf '%s\n' "$v" | cut -f1 -d"#" | xargs
+			return 0
+		fi
+	done < <(settings_files)
 }
 
 # expand_home PATH -> PATH with a leading ~ expanded for the invoking user
