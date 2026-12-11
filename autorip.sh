@@ -3,12 +3,13 @@
 # Defining variables for later use
 SOURCEDRIVE="$1"
 SCRIPTROOT="$(dirname """$(realpath "$0")""")"
-CACHE="$(awk '/^cache/{print $1}' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2)"
-DEBUG="$(awk '/^debug/{print $1}' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2)"
-MINLENGTH="$(awk '/^minlength/{print $1}' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2)"
-OUTPUTDIR="$(awk '/^outputdir/' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
-SLACKWEBHOOK="$(awk '/^slackwebhook/' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
-WEBPORT="$(awk '/^webport/{print $1}' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
+. "$SCRIPTROOT/common.sh"
+CACHE="$(setting cache)"
+DEBUG="$(setting debug)"
+MINLENGTH="$(setting minlength)"
+OUTPUTDIR="$(expand_home "$(setting outputdir)")"
+SLACKWEBHOOK="$(setting slackwebhook)"
+WEBPORT="$(setting webport)"
 WEBPORT="${WEBPORT:-8080}"
 ARGS=""
 
@@ -30,7 +31,7 @@ DISCTYPE="$(/bin/bash "$SCRIPTROOT/detect_disc.sh" "$SOURCEDRIVE")"
 echo "[INFO] $SOURCEDRIVE: detected $DISCTYPE disc"
 case "$DISCTYPE" in
 	audio)
-		AUDIORIP="$(awk '/^audiorip/' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
+		AUDIORIP="$(setting audiorip)"
 		if [ "$AUDIORIP" = "false" ]; then
 			# MakeMKV can't read audio CDs, so don't hand it over; just eject.
 			echo "[INFO] $SOURCEDRIVE: Audio CD detected but audiorip=false in settings.cfg, ejecting"

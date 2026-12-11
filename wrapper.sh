@@ -9,15 +9,17 @@
 export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
 
 scriptroot=$(dirname "$(realpath "$0")")
+SCRIPTROOT="$scriptroot"
+. "$scriptroot/common.sh"
 userhome=$(eval echo ~"${SUDO_USER:-${USER:-$(id -un)}}")
-slackwebhook="$(awk '/^slackwebhook/' "$scriptroot/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
-webport="$(awk '/^webport/{print $1}' "$scriptroot/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
-autoeject="$(awk '/^autoeject/{print $1}' "$scriptroot/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
+slackwebhook="$(setting slackwebhook)"
+webport="$(setting webport)"
+autoeject="$(setting autoeject)"
 webport="${webport:-8080}"
 
 
 # Update license key from settings.cfg to ~/.MakeMKV/settings.conf MANUALLY
-newlicense="$(awk '/^license[ \t]*=/' "$scriptroot/settings.cfg" | head -1 | cut -d '=' -f2- | cut -f1 -d"#" | xargs)"
+newlicense="$(setting license)"
 makemkvconf="$userhome/.MakeMKV/settings.conf"
 if [ -n "$newlicense" ]; then
 	# A fresh install (e.g. the packaged service user) has no MakeMKV config yet.
