@@ -300,6 +300,9 @@ class Cluster:
                 with urllib.request.urlopen(req, timeout=15) as r:
                     return json.loads(r.read() or b"{}")
             except urllib.error.HTTPError as e:
+                if e.code == 401:
+                    return {"ok": False, "error": f"{node} requires a login for ejects; "
+                            "set the same clustertoken on both hosts"}
                 try:
                     return json.loads(e.read() or b"{}")
                 except ValueError:

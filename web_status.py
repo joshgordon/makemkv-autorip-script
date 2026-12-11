@@ -13,9 +13,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.sessions import SessionMiddleware
 
+import auth
 import config
 from cluster import TOKEN_HEADER, Cluster, token_ok
 
@@ -241,25 +243,129 @@ async def lifespan(app: FastAPI):
     await cluster.stop()
 
 
-app = FastAPI(lifespan=lifespan)
+# No auto-generated API docs: they'd be an unauthenticated map of the API.
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+# Cookies are shared by every port on a host, so name the session per port.
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=auth.session_secret(),
+    session_cookie=f"ultimaterip_session_{read_webport()}",
+    max_age=30 * 24 * 3600,
+    same_site="strict",   # other sites can't make the browser eject drives
+)
+
+limiter = auth.LoginLimiter()
 
 
+def _client(request):
+    return request.client.host if request.client else "?"
 
+
+def _cluster_token(request_or_ws):
+    return request_or_ws.headers.get(TOKEN_HEADER) or request_or_ws.query_params.get("token")
+
+
+def _peer_authorized(request):
+    """Another UltimateRip host forwarding a request with the cluster token."""
+    return bool(cluster.token) and token_ok(cluster.token, request.headers.get(TOKEN_HEADER))
+
+
+def _denied():
+    return JSONResponse({"ok": False, "error": "login required", "login": True}, status_code=401)
+
+
+# ---- pages ------------------------------------------------------------------
 
 @app.get("/", include_in_schema=False)
-async def dashboard():
+async def dashboard(request: Request):
+    if not auth.can_view(request.session):
+        return RedirectResponse("/login", status_code=303)
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/login", include_in_schema=False)
+async def login_page():
+    return FileResponse(STATIC_DIR / "login.html")
+
+
+# ---- auth API ---------------------------------------------------------------
+
+@app.get("/api/auth")
+async def api_auth(request: Request):
+    return {
+        "password_set": auth.password_set(),
+        "logged_in": auth.logged_in(request.session),
+        "public_view": auth.public_view(),
+        "can_view": auth.can_view(request.session),
+        "can_act": auth.can_act(request.session),
+        "node": NODE_NAME,
+    }
+
+
+@app.post("/api/login")
+async def api_login(request: Request):
+    addr = _client(request)
+    if limiter.blocked(addr):
+        return JSONResponse({"ok": False, "error": "too many attempts, try again in a few minutes"}, status_code=429)
+    body = await request.json()
+    password = str(body.get("password", ""))
+    if not auth.password_set():
+        return JSONResponse({"ok": False, "error": "no password set yet"}, status_code=400)
+    ok = await asyncio.to_thread(auth.verify_password, password, auth.password_hash())
+    if not ok:
+        limiter.failed(addr)
+        await asyncio.sleep(1)  # slow down guessing
+        return JSONResponse({"ok": False, "error": "wrong password"}, status_code=401)
+    limiter.succeeded(addr)
+    request.session.clear()
+    request.session["fp"] = auth.fingerprint()
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+async def api_logout(request: Request):
+    request.session.clear()
+    return {"ok": True}
+
+
+@app.post("/api/password")
+async def api_password(request: Request):
+    """Set the first password (open until one exists), or change it (needs the
+    current one). Changing it logs out every other session."""
+    body = await request.json()
+    new = str(body.get("new", ""))
+    if auth.password_set():
+        if not auth.logged_in(request.session):
+            return _denied()
+        current = str(body.get("current", ""))
+        if not await asyncio.to_thread(auth.verify_password, current, auth.password_hash()):
+            limiter.failed(_client(request))
+            return JSONResponse({"ok": False, "error": "current password is wrong"}, status_code=401)
+    try:
+        await asyncio.to_thread(auth.set_password, new)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    request.session.clear()
+    request.session["fp"] = auth.fingerprint()
+    return {"ok": True}
+
+
+# ---- status -----------------------------------------------------------------
+
 @app.get("/api/status")
-async def api_status():
+async def api_status(request: Request):
     """Everything this dashboard shows (all nodes when clustered)."""
+    if not auth.can_view(request.session):
+        return _denied()
     return JSONResponse(dashboard_data())
 
 
 @app.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket):
+    if not auth.can_view(websocket.session):
+        await websocket.close(code=1008)
+        return
     await websocket.accept()
     connected.add(websocket)
     try:
@@ -273,11 +379,8 @@ async def ws_endpoint(websocket: WebSocket):
 
 
 # ---- endpoints other dashboards read in cluster=peers mode ------------------
-# They only ever return this host's own rips, so peers can't loop.
-
-def _cluster_token(request_or_ws):
-    return request_or_ws.headers.get(TOKEN_HEADER) or request_or_ws.query_params.get("token")
-
+# They only ever return this host's own rips, so peers can't loop. They are
+# guarded by clustertoken (when set), not by the login.
 
 @app.get("/api/node")
 async def api_node(request: Request):
@@ -305,6 +408,8 @@ async def ws_node(websocket: WebSocket):
 
 @app.post("/api/eject")
 async def api_eject(request: Request):
+    if not (auth.can_act(request.session) or _peer_authorized(request)):
+        return _denied()
     body = await request.json()
     drive = body.get("drive", "")
     node = body.get("node") or NODE_NAME
@@ -318,7 +423,7 @@ async def api_eject(request: Request):
         ok, err = await cluster.forward_eject(node, drive)
         return JSONResponse({"ok": ok, "error": err}, status_code=200 if ok else 502)
     try:
-        subprocess.run(["eject", drive], check=True, timeout=10)
+        await asyncio.to_thread(subprocess.run, ["eject", drive], check=True, timeout=10)
         return JSONResponse({"ok": True})
     except subprocess.CalledProcessError as e:
         return JSONResponse({"ok": False, "error": f"eject failed: {e}"}, status_code=500)
