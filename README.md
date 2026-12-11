@@ -1,5 +1,7 @@
-# MakeMKV-AutoRip-Script
-A bash script for automatically ripping movies and TV shows using [MakeMKV](https://www.makemkv.com/).
+# UltimateRip
+*Formerly MakeMKV-AutoRip-Script.*
+
+Automatically rips every disc you put into any of your optical drives: movies and TV shows to MKV with [MakeMKV](https://www.makemkv.com/), audio CDs to tagged FLAC, and data discs to ISO images.
 It has been written with the focus on parallelization, so that you can rip from multiple drives at once.
 
 Disks will automatically be ejected once they're finished and newly inserted disks will automatically be ripped with the predefined, global parameters in the settings.cfg file.
@@ -93,11 +95,57 @@ Required: `apt install python3-zmq`. Open TCP `clusterport` and UDP `clusterbeac
 
 **Security:** the dashboard has no login in either mode, the same as before. Anyone who can reach port 8080 can see the status and eject drives. Setting the same `clustertoken` on every host signs ZeroMQ messages (unsigned or wrongly signed ones are ignored) and makes `/ws/node` and `/api/node` refuse requests without the token. Keep the dashboard on a trusted network.
 
+# Debian package
+On Debian and Ubuntu you can install the scripts from the project's apt repository instead of a git checkout. The package pulls in every dependency except MakeMKV, runs as a systemd service, and updates with `apt upgrade`. It needs `python3-fastapi` 0.93 or newer, which rules out some older releases (Ubuntu 22.04, for example). It's tested on Ubuntu 24.04.
+
+```
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://joshgordon.github.io/ultimaterip/key.asc | sudo tee /etc/apt/keyrings/ultimaterip.asc >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/ultimaterip.asc] https://joshgordon.github.io/ultimaterip ./" \
+  | sudo tee /etc/apt/sources.list.d/ultimaterip.list
+sudo apt update && sudo apt install ultimaterip
+```
+
+Then:
+1. Install MakeMKV ([see above](#installation)). `makemkvcon` must be on `PATH`. The package can't depend on it, because it isn't in Debian.
+2. Edit `/etc/ultimaterip/settings.cfg`. It's the same file as `settings.cfg`, and your edits survive upgrades.
+3. The service runs as the `ultimaterip` system user, which is in the `cdrom` group. Either make `outputdir` writable by it (`sudo chown ultimaterip: /data/ripping`), or run the service as your own user so the rips are owned by you:
+   ```
+   sudo systemctl edit ultimaterip
+   # add:
+   [Service]
+   User=youruser
+   Group=youruser
+   ```
+4. `sudo systemctl enable --now ultimaterip`, then watch it with `journalctl -fu ultimaterip`.
+
+Where things are: scripts in `/usr/lib/ultimaterip`, settings in `/etc/ultimaterip`, rip logs and dashboard status in `/var/log/ultimaterip`, and MakeMKV's own config in `/var/lib/ultimaterip/.MakeMKV`. On a fresh install, the `license` from `settings.cfg` is written there for you.
+
+Upgrades don't restart the service, so a rip in progress isn't interrupted. Run `sudo systemctl restart ultimaterip` when the drives are idle. `apt purge` removes the settings, logs and MakeMKV config, but never your rips.
+
+The package isn't tied to a specific host or user, so it works the same on every ripping station, cluster mode included.
+
+## Publishing releases (maintainers)
+Pushing a tag like `v1.2.0` builds `ultimaterip_1.2.0_all.deb`, lints it, and attaches it to a GitHub release. Tags like `v1.3.0-rc1` become pre-releases, versioned `1.3.0~rc1` so they sort before `1.3.0`. The *apt repository* workflow then rebuilds the signed repository from every release's `.deb` and publishes it on GitHub Pages. Pull requests only build and lint the package.
+
+One-time setup:
+1. **Settings → Pages → Source: GitHub Actions.**
+2. Create a signing key and store it as a repository secret. Keep a backup of it somewhere safe: if it's lost, every host has to install a new `key.asc`.
+   ```
+   export GNUPGHOME=$(mktemp -d)
+   gpg --batch --passphrase '' --quick-gen-key "ultimaterip apt repository" ed25519 sign never
+   gpg --armor --export-secret-keys | gh secret set APT_SIGNING_KEY
+   gpg --armor --export-secret-keys > ultimaterip-apt-signing-key.asc   # the backup
+   ```
+   If the key has a passphrase, also set `APT_SIGNING_PASSPHRASE`.
+3. Tag and push: `git tag v1.0.0 && git push origin v1.0.0`.
+
+To build a package locally: `packaging/build-deb.sh [version]`. The result goes in `dist/`.
+
 # Note
 If you just want to rip a single disc with your predefined settings, you can call the autorip.sh-script directly, by passing the drive's location as an argument: `bash autorip.sh /dev/sr0`.
 This will rip the disc the same way as with the wrapper, but just once, without all the sweet automation.
 
 # Roadmap
-* Automated install
 * Custom naming schemes
 * Check for dependencies

@@ -1,0 +1,19 @@
+Package: ultimaterip
+Version: @VERSION@
+Architecture: all
+Maintainer: Josh Gordon <github@joshgordon.net>
+Installed-Size: @SIZE@
+Depends: adduser, curl, eject, python3 (>= 3.9), python3-fastapi (>= 0.93), python3-uvicorn, setcd, udev
+Recommends: abcde, cd-discid, cdparanoia, flac, gddrescue, genisoimage, libmusicbrainz-discid-perl, libwebservice-musicbrainz-perl, p7zip-full, python3-websockets, wget
+Suggests: glyrc, imagemagick, python3-zmq, udisks2
+Section: video
+Priority: optional
+Homepage: https://github.com/joshgordon/ultimaterip
+Description: rip every disc inserted into any optical drive, automatically
+ Watches all optical drives and rips whatever is inserted, in parallel:
+ DVDs and Blu-rays to MKV with MakeMKV, audio CDs to tagged FLAC with abcde,
+ and data discs to ISO images. A web dashboard shows progress, and several
+ ripping hosts can share one dashboard.
+ .
+ MakeMKV itself is not packaged in Debian and must be installed separately
+ (makemkvcon must be on PATH).
