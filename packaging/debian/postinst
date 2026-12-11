@@ -1,0 +1,48 @@
+#!/bin/sh
+set -e
+
+USER_NAME=ultimaterip
+CONF=/etc/ultimaterip/settings.cfg
+
+case "$1" in
+configure)
+	if ! getent passwd "$USER_NAME" >/dev/null; then
+		adduser --system --group --home /var/lib/ultimaterip "$USER_NAME" >/dev/null
+	fi
+	# Optical drives (/dev/sr*, /dev/sg*) belong to the cdrom group.
+	if getent group cdrom >/dev/null; then
+		adduser "$USER_NAME" cdrom >/dev/null 2>&1 || true
+	fi
+	install -d -o "$USER_NAME" -g "$USER_NAME" -m 0755 /var/lib/ultimaterip /var/log/ultimaterip
+
+	# settings.cfg can hold the MakeMKV key and a Slack webhook: keep it out
+	# of reach of other local users (unless the admin chose otherwise).
+	if ! dpkg-statoverride --list "$CONF" >/dev/null 2>&1; then
+		chown "root:$USER_NAME" "$CONF"
+		chmod 0640 "$CONF"
+	fi
+
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	fi
+
+	if [ -z "$2" ]; then
+		cat <<MSG
+
+ultimaterip is installed but not started. Before enabling it:
+  1. Install MakeMKV (makemkvcon must be on PATH).
+  2. Edit $CONF: license, outputdir, and the rest.
+  3. Make outputdir writable by the '$USER_NAME' user, or run the service
+     as your own user: systemctl edit ultimaterip  (set User= and Group=)
+Then: systemctl enable --now ultimaterip
+Dashboard: http://$(hostname):8080 (webport in settings.cfg)
+
+MSG
+	elif [ -d /run/systemd/system ] && systemctl is-active --quiet ultimaterip 2>/dev/null; then
+		echo "ultimaterip: not restarted automatically, to avoid interrupting a rip."
+		echo "ultimaterip: run 'systemctl restart ultimaterip' when the drives are idle."
+	fi
+	;;
+esac
+
+exit 0

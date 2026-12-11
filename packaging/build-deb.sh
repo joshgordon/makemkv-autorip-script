@@ -1,0 +1,89 @@
+#!/bin/bash
+# Build ultimaterip_<version>_all.deb from this checkout.
+#
+#   packaging/build-deb.sh [VERSION] [OUTDIR]
+#
+# VERSION defaults to `git describe` (v1.2.0 -> 1.2.0, v1.2.0-3-gabc -> 1.2.0+3.gabc).
+# OUTDIR defaults to dist/. Needs only dpkg-deb, gzip and coreutils.
+#
+# Layout: the scripts go to /usr/lib/ultimaterip unchanged. They look for
+# settings.cfg and logs/ next to themselves, so those are symlinks to
+# /etc/ultimaterip/settings.cfg and /var/log/ultimaterip.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PKG=ultimaterip
+APPDIR=/usr/lib/$PKG
+
+VERSION="${1:-}"
+if [ -z "$VERSION" ]; then
+	VERSION="$(git -C "$ROOT" describe --tags --match 'v[0-9]*' --dirty 2>/dev/null)" ||
+		VERSION="0~git$(date -u +%Y%m%d).$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo local)"
+fi
+VERSION="${VERSION#v}"
+# v1.2.0-rc1 -> 1.2.0~rc1 (sorts before 1.2.0); v1.2.0-3-gabc -> 1.2.0+3.gabc.
+# A native Debian version can't contain '-'.
+VERSION="$(sed -E 's/-(rc|alpha|beta)/~\1/; s/-/+/; s/-/./g' <<< "$VERSION")"
+if ! [[ "$VERSION" =~ ^[0-9][A-Za-z0-9.+~]*$ ]]; then
+	echo "invalid package version '$VERSION'" >&2
+	exit 1
+fi
+OUTDIR="${2:-$ROOT/dist}"
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+umask 022
+
+# scripts
+install -d "$STAGE$APPDIR"
+for f in wrapper.sh autorip.sh audiorip.sh datarip.sh detect_disc.sh web_status.py; do
+	install -m 0755 "$ROOT/$f" "$STAGE$APPDIR/$f"
+done
+for f in common.sh cluster.py; do
+	install -m 0644 "$ROOT/$f" "$STAGE$APPDIR/$f"
+done
+ln -s /etc/$PKG/settings.cfg "$STAGE$APPDIR/settings.cfg"
+ln -s /var/log/$PKG "$STAGE$APPDIR/logs"
+
+install -d "$STAGE/usr/bin"
+ln -s ../lib/$PKG/wrapper.sh "$STAGE/usr/bin/$PKG"
+
+# config (a conffile: local edits survive upgrades)
+install -d "$STAGE/etc/$PKG"
+{
+	echo "# ultimaterip settings. After editing: systemctl restart ultimaterip"
+	cat "$ROOT/settings-example.cfg"
+} > "$STAGE/etc/$PKG/settings.cfg"
+chmod 0644 "$STAGE/etc/$PKG/settings.cfg"
+
+# systemd
+install -D -m 0644 "$ROOT/packaging/$PKG.service" "$STAGE/usr/lib/systemd/system/$PKG.service"
+
+# docs
+DOC="$STAGE/usr/share/doc/$PKG"
+install -D -m 0644 "$ROOT/README.md" "$DOC/README.md"
+install -m 0644 "$ROOT/packaging/debian/copyright" "$DOC/copyright"
+{
+	echo "$PKG ($VERSION) stable; urgency=medium"
+	echo
+	echo "  * Release $VERSION; see the GitHub releases page for details."
+	echo
+	echo " -- Josh Gordon <github@joshgordon.net>  $(date -R)"
+} | gzip -9n > "$DOC/changelog.gz"
+chmod 0644 "$DOC/changelog.gz"
+
+# control
+install -d "$STAGE/DEBIAN"
+SIZE="$(du -sk --exclude=DEBIAN "$STAGE" | cut -f1)"
+sed -e "s/@VERSION@/$VERSION/" -e "s/@SIZE@/$SIZE/" "$ROOT/packaging/debian/control.in" > "$STAGE/DEBIAN/control"
+install -m 0644 "$ROOT/packaging/debian/conffiles" "$STAGE/DEBIAN/conffiles"
+for f in postinst prerm postrm; do
+	install -m 0755 "$ROOT/packaging/debian/$f" "$STAGE/DEBIAN/$f"
+done
+(cd "$STAGE" && find . -path ./DEBIAN -prune -o -path ./etc -prune -o -type f -printf '%P\0' \
+	| sort -z | xargs -0 md5sum) > "$STAGE/DEBIAN/md5sums"
+
+mkdir -p "$OUTDIR"
+DEB="$OUTDIR/${PKG}_${VERSION}_all.deb"
+dpkg-deb --root-owner-group -Zxz --build "$STAGE" "$DEB" >/dev/null
+echo "$DEB"

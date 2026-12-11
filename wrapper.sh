@@ -4,8 +4,12 @@
 # 	exit 1
 # fi
 
+# blkid, setcd, udevadm and friends live in sbin, which cron and non-root
+# users on Debian often don't have in PATH. Child scripts inherit this.
+export PATH="$PATH:/usr/local/sbin:/usr/sbin:/sbin"
+
 scriptroot=$(dirname "$(realpath "$0")")
-userhome=$(eval echo ~"${SUDO_USER:-$USER}")
+userhome=$(eval echo ~"${SUDO_USER:-${USER:-$(id -un)}}")
 slackwebhook="$(awk '/^slackwebhook/' "$scriptroot/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
 webport="$(awk '/^webport/{print $1}' "$scriptroot/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
 autoeject="$(awk '/^autoeject/{print $1}' "$scriptroot/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
@@ -13,9 +17,20 @@ webport="${webport:-8080}"
 
 
 # Update license key from settings.cfg to ~/.MakeMKV/settings.conf MANUALLY
-newlicense="$(awk '/^license/{print $1}' "$scriptroot/settings.cfg" | cut -d '=' -f2)"
-oldlicense="$(awk '/^app_Key/{print $3}' "$userhome/.MakeMKV/settings.conf" | cut -d '=' -f2 | xargs)"
-sed -i "s/$oldlicense/$newlicense/" "$userhome/.MakeMKV/settings.conf"
+newlicense="$(awk '/^license[ \t]*=/' "$scriptroot/settings.cfg" | head -1 | cut -d '=' -f2- | cut -f1 -d"#" | xargs)"
+makemkvconf="$userhome/.MakeMKV/settings.conf"
+if [ -n "$newlicense" ]; then
+	# A fresh install (e.g. the packaged service user) has no MakeMKV config yet.
+	if [ ! -f "$makemkvconf" ]; then
+		mkdir -p "$(dirname "$makemkvconf")"
+		printf 'app_Key = "%s"\n' "$newlicense" > "$makemkvconf"
+	elif grep -q '^app_Key' "$makemkvconf"; then
+		oldlicense="$(awk '/^app_Key/{print $3}' "$makemkvconf" | cut -d '=' -f2 | xargs)"
+		[ -n "$oldlicense" ] && sed -i "s/$oldlicense/$newlicense/" "$makemkvconf"
+	else
+		printf 'app_Key = "%s"\n' "$newlicense" >> "$makemkvconf"
+	fi
+fi
 
 # Update license key automatically from website to ~/.MakeMKV/settings.conf AUTOMATICALLY
 #
@@ -24,7 +39,11 @@ sed -i "s/$oldlicense/$newlicense/" "$userhome/.MakeMKV/settings.conf"
 # sed -i "s/$oldlicense/$newlicense/" "$userhome/.MakeMKV/settings.conf"
 
 # Initial search for drives
-mapfile -t drives < <(ls /dev/sr*)
+mapfile -t drives < <(ls /dev/sr* 2>/dev/null)
+if [ ${#drives[@]} -eq 0 ]; then
+	echo "[ERROR] No optical drives (/dev/sr*) found" >&2
+	exit 1
+fi
 echo "----------------------------"
 printf "Found the following devices:\n"
 printf '%s\n' "${drives[@]}"
@@ -37,7 +56,7 @@ echo "[INFO] Status dashboard: http://$(hostname):${webport}"
 if [ -n "$slackwebhook" ]; then
 	drives_list=$(printf '`%s` ' "${drives[@]}")
 	curl -s -o /dev/null -X POST -H 'Content-type: application/json' \
-		--data "{\"text\":\"AutoRip started on \`$(hostname)\`. Monitoring drives: ${drives_list} Dashboard: http://$(hostname):${webport}\"}" \
+		--data "{\"text\":\"UltimateRip started on \`$(hostname)\`. Monitoring drives: ${drives_list} Dashboard: http://$(hostname):${webport}\"}" \
 		"$slackwebhook"
 fi
 
