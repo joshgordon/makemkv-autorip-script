@@ -149,7 +149,7 @@ Then:
    ```
 4. `sudo systemctl enable --now ultimaterip`, then watch it with `journalctl -fu ultimaterip`.
 
-Where things are: scripts in `/usr/lib/ultimaterip`, settings in `/etc/ultimaterip`, rip logs and dashboard status in `/var/log/ultimaterip`, and MakeMKV's own config in `/var/lib/ultimaterip/.MakeMKV`. On a fresh install, the `license` from `settings.cfg` is written there for you.
+Where things are: the program in `/usr/lib/ultimaterip`, settings in `/etc/ultimaterip`, rip logs and dashboard status in `/var/log/ultimaterip`, and MakeMKV's own config in `/var/lib/ultimaterip/.MakeMKV`. On a fresh install, the `license` from `settings.cfg` is written there for you.
 
 Upgrades don't restart the service, so a rip in progress isn't interrupted. Run `sudo systemctl restart ultimaterip` when the drives are idle. `apt purge` removes the settings, logs and MakeMKV config, but never your rips.
 
