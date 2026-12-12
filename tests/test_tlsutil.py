@@ -19,7 +19,7 @@ def test_self_signed_certificate_is_generated_once(settings):
     assert first["self_signed"] and os.path.exists(first["cert"])
     assert stat.S_IMODE(os.stat(first["key"]).st_mode) == 0o600
     names = subprocess.run(["openssl", "x509", "-in", first["cert"], "-noout", "-ext", "subjectAltName"],
-                           capture_output=True, text=True).stdout
+                           capture_output=True, text=True, check=True).stdout
     assert "localhost" in names and "127.0.0.1" in names
     again = tlsutil.setup()
     assert again["fingerprint"] == first["fingerprint"]

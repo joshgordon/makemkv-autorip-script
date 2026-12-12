@@ -13,6 +13,7 @@ import glob
 import os
 import re
 import sys
+from typing import ClassVar
 
 import common
 from common import log
@@ -27,7 +28,7 @@ class LinuxDrives:
 
     CDROM_DRIVE_STATUS = 0x5326
     CDSL_CURRENT = 0x7FFFFFFF
-    _CODES = {0: NO_INFO, 1: NO_DISC, 2: TRAY_OPEN, 3: NOT_READY, 4: DISC_OK}
+    _CODES: ClassVar[dict] = {0: NO_INFO, 1: NO_DISC, 2: TRAY_OPEN, 3: NOT_READY, 4: DISC_OK}
 
     def list(self):
         return sorted(glob.glob("/dev/sr[0-9]*"), key=lambda d: int(re.sub(r"\D", "", d) or 0))
@@ -60,7 +61,7 @@ class Watcher:
     """Polls one drive and rips each disc that's inserted, one at a time."""
 
     # how long to wait before polling again, per state
-    DELAYS = {DISC_OK: 10, NOT_READY: 5, TRAY_OPEN: 5, NO_DISC: 15, NO_INFO: 5}
+    DELAYS: ClassVar[dict] = {DISC_OK: 10, NOT_READY: 5, TRAY_OPEN: 5, NO_DISC: 15, NO_INFO: 5}
     QUIET_AFTER = 3  # stop repeating "tray open"/"tray empty" after this many
 
     def __init__(self, drive, drives, rip, poll_scale=1.0):

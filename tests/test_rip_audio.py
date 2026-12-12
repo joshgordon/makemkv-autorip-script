@@ -22,8 +22,9 @@ def cd(monkeypatch, settings, slack):
 
 
 def tags(path):
-    out = subprocess.run(["metaflac", "--export-tags-to=-", str(path)], capture_output=True, text=True).stdout
-    return dict(l.split("=", 1) for l in out.splitlines())
+    out = subprocess.run(["metaflac", "--export-tags-to=-", str(path)], capture_output=True, text=True,
+                         check=True).stdout
+    return dict(line.split("=", 1) for line in out.splitlines())
 
 
 def test_rip_with_hidden_track(cd, slack):

@@ -131,7 +131,7 @@ try:
     TLS = tlsutil.setup()
 except RuntimeError as e:
     print(f"[ERROR] HTTPS: {e}", file=sys.stderr, flush=True)
-    raise SystemExit(1)
+    raise SystemExit(1) from None
 
 
 def get_status_data():
@@ -531,7 +531,8 @@ def serve():
         print(f"[INFO] Dashboard running at https://0.0.0.0:{port} ({kind}, sha256 {TLS['fingerprint']})", flush=True)
     else:
         print(f"[INFO] Dashboard running at http://0.0.0.0:{port}", flush=True)
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning", **ssl_args)
+    # all interfaces on purpose: the dashboard is meant to be reached over the LAN
+    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning", **ssl_args)  # noqa: S104
 
 
 if __name__ == "__main__":

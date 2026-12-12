@@ -101,6 +101,6 @@ def ejects():
 
 def makemkv_calls():
     try:
-        return [json.loads(l) for l in (ROOT / "makemkv-calls.log").read_text().splitlines()]
+        return [json.loads(line) for line in (ROOT / "makemkv-calls.log").read_text().splitlines()]
     except FileNotFoundError:
         return []

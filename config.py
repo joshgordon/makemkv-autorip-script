@@ -12,6 +12,7 @@ directory next to the code in a git checkout. Text after '#' is a comment;
 surrounding whitespace and quotes are dropped.
 """
 
+import contextlib
 import os
 import re
 import shlex
@@ -124,8 +125,6 @@ def update(changes):
         os.chmod(tmp, 0o600)
         os.replace(tmp, LOCAL_FILE)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp)
-        except OSError:
-            pass
         raise

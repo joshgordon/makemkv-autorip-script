@@ -89,10 +89,14 @@ def safe_name(text, fallback):
 # Slack
 
 def _slack_post(webhook, text):
+    # urlopen would also follow file:// and other schemes; webhooks are http(s)
+    if not webhook.lower().startswith(("https://", "http://")):
+        log.warning("Slack notification skipped: slackwebhook must start with https://")
+        return
     data = json.dumps({"text": text}).encode()
-    req = urllib.request.Request(webhook, data=data, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(webhook, data=data, headers={"Content-Type": "application/json"})  # noqa: S310
     try:
-        urllib.request.urlopen(req, timeout=15).close()
+        urllib.request.urlopen(req, timeout=15).close()  # noqa: S310 - scheme checked above
     except Exception as e:
         log.warning("Slack notification failed: %s", e)
 
@@ -145,7 +149,7 @@ class Status:
 def udev_props(drive):
     try:
         out = subprocess.run(["udevadm", "info", "--query=property", f"--name={drive}"],
-                             capture_output=True, text=True, timeout=10).stdout
+                             capture_output=True, text=True, timeout=10, check=False).stdout
     except (OSError, subprocess.TimeoutExpired):
         return {}
     return dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
@@ -165,7 +169,7 @@ def disc_label(drive):
     """Filesystem label of the disc, or "" (blkid reads ISO9660 and UDF)."""
     try:
         return subprocess.run(["blkid", "-o", "value", "-s", "LABEL", drive],
-                              capture_output=True, text=True, timeout=30).stdout.strip()
+                              capture_output=True, text=True, timeout=30, check=False).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return ""
 

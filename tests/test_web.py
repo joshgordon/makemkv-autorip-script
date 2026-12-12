@@ -2,6 +2,7 @@ import json
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 import auth
 import web_status
@@ -16,7 +17,7 @@ def client(monkeypatch):
         yield c
 
 
-def login(client, password="correct horse"):
+def login(client, password="correct horse"):  # noqa: S107 - test password
     if not auth.password_set():
         assert client.post("/api/password", json={"new": password}).status_code == 200
     else:
@@ -113,9 +114,8 @@ def test_private_view(client, settings):
     r = anon.get("/", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/login"
     assert anon.get("/api/status").status_code == 401
-    with pytest.raises(Exception):
-        with anon.websocket_connect("/ws") as ws:
-            ws.receive_json()
+    with pytest.raises(WebSocketDisconnect), anon.websocket_connect("/ws") as ws:
+        ws.receive_json()
     login(client)
     assert client.get("/api/status").status_code == 200
 

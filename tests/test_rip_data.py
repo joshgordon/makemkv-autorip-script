@@ -3,6 +3,8 @@ import json
 import os
 import stat
 
+from pathlib import Path
+
 import pytest
 
 import rip_data
@@ -28,7 +30,7 @@ def test_iso_is_identical_to_the_disc(image, settings, slack, ripper):
     assert asyncio.run(rip_data.rip(image)) == "complete"
     isos = list((ROOT / "out" / "data").glob("*.iso"))
     assert len(isos) == 1 and isos[0].name.startswith("DataDisc_-_")
-    assert isos[0].read_bytes() == open(image, "rb").read()
+    assert isos[0].read_bytes() == Path(image).read_bytes()
     assert not list((ROOT / "out" / "data").glob("*.mapfile"))
     st = status(image)
     assert (st["status"], st["bad_bytes"], st["overall_pct"]) == ("complete", 0, 100.0)

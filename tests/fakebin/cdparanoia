@@ -8,7 +8,11 @@
 -d DRIVE -- 0 OUT.wav  writes the pregap as a WAV: a tone, or silence when
              $FAKE_SILENT=1. $FAKE_PREGAP_FAIL=1 makes the read fail.
 """
-import math, os, struct, sys, wave
+import math
+import os
+import struct
+import sys
+import wave
 
 args = sys.argv[1:]
 drive = args[args.index("-d") + 1] if "-d" in args else ""
@@ -23,7 +27,7 @@ if "-Q" in args:
            "==========================================================="]
     start = pregap
     for n in (1, 2, 3):
-        out.append("  %d.      750 [00:10.00]      %d [00:%02d.00]    no   no  2" % (n, start, start // 75))
+        out.append(f"  {n}.      750 [00:10.00]      {start} [00:{start // 75:02d}.00]    no   no  2")
         start += 750
     out.append("TOTAL     2250 [00:30.00]    (audio only)")
     sys.stderr.write("\n".join(out) + "\n")

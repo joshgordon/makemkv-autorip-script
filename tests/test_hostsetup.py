@@ -36,8 +36,8 @@ def test_validate_rejects(key, value, message):
 
 
 def test_every_field_is_documented_in_settings_example():
-    keys = set(l.split("=", 1)[0] for l in (REPO / "settings-example.cfg").read_text().splitlines()
-               if l and not l.startswith("#") and "=" in l)
+    keys = set(line.split("=", 1)[0] for line in (REPO / "settings-example.cfg").read_text().splitlines()
+               if line and not line.startswith("#") and "=" in line)
     missing = [f[1] for f in hostsetup.FIELDS if f[1] not in keys]
     assert not missing, f"settings page fields missing from settings-example.cfg: {missing}"
 

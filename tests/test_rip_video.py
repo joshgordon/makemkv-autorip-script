@@ -99,14 +99,14 @@ def test_dispatcher_routes_video(disc, monkeypatch):
 
 
 @pytest.mark.parametrize("lengths,expected", [
-    (["2:01:%02d" % i for i in range(12)], True),
-    (["2:01:%02d" % i for i in range(9)], False),        # too few
-    (["0:44:%02d" % i for i in range(30)], False),       # TV episodes
+    ([f"2:01:{i:02d}" for i in range(12)], True),
+    ([f"2:01:{i:02d}" for i in range(9)], False),        # too few
+    ([f"0:44:{i:02d}" for i in range(30)], False),       # TV episodes
     (["1:30:00"] * 6 + ["2:30:00"] * 6, False),          # varied lengths
     (["2:00:00"] * 12 + ["0:00:30"] * 100, True),        # short clips don't hide the cluster
 ])
 def test_looks_like_decoys(lengths, expected):
-    info = "\n".join('TINFO:%d,9,0,"%s"' % (i, l) for i, l in enumerate(lengths))
+    info = "\n".join(f'TINFO:{i},9,0,"{length}"' for i, length in enumerate(lengths))
     assert rip_video.looks_like_decoys(info) is expected
 
 

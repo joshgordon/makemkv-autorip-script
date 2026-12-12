@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 
 import drives
 
@@ -36,10 +37,8 @@ def run_watcher(script, drive="/dev/sr0", rip=None, seconds=0.5):
 
     async def main():
         w = D.Watcher(drive, backend, rip or default_rip, poll_scale=0.001)
-        try:
+        with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(w.run(), seconds)
-        except asyncio.TimeoutError:
-            pass
 
     asyncio.run(main())
     return backend, ripped

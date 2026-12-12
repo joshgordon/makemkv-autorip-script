@@ -34,7 +34,7 @@ def sync_license():
     except OSError as e:
         log.warning("can't read %s: %s", conf, e)
         return
-    new = [line if re.match(r"\s*app_Key\s*=", l) else l for l in lines]
+    new = [line if re.match(r"\s*app_Key\s*=", old) else old for old in lines]
     if line not in new:
         new.append(line)
     if new != lines:
