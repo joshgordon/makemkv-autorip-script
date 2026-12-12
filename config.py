@@ -19,8 +19,11 @@ import tempfile
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-SETTINGS_FILE = SCRIPT_DIR / "settings.cfg"
-STATE_DIR = SCRIPT_DIR / "state"
+# Where settings.cfg, state/ and logs/ live: next to the code unless
+# ULTIMATERIP_ROOT says otherwise (the tests use this for a scratch folder).
+DATA_DIR = Path(os.environ.get("ULTIMATERIP_ROOT") or SCRIPT_DIR)
+SETTINGS_FILE = DATA_DIR / "settings.cfg"
+STATE_DIR = DATA_DIR / "state"
 LOCAL_FILE = STATE_DIR / "settings.local.cfg"
 
 _KEY_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)[ \t]*=(.*)$")

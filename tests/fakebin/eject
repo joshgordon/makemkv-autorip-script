@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""Fake eject: records the drive in $ULTIMATERIP_ROOT/eject.log."""
+import os, sys
+with open(os.path.join(os.environ["ULTIMATERIP_ROOT"], "eject.log"), "a") as f:
+    f.write(sys.argv[-1] + "\n")
+sys.exit(int(os.environ.get("FAKE_EJECT_EXIT", "0")))

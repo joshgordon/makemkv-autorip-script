@@ -172,5 +172,15 @@ One-time setup:
 
 To build a package locally: `packaging/build-deb.sh [version]`. The result goes in `dist/`.
 
+# Tests
+The test suite runs without any optical drives or MakeMKV: `tests/fakebin` holds small stand-ins for the tools that need hardware (`makemkvcon`, `cdparanoia`, `abcde`, `cd-discid`, `eject`), and disc images play the part of discs. Where the real tools are installed (`flac`, `ddrescue`, `isoinfo`, `7z`, `genisoimage`, `openssl`) they're used; tests that need a missing one are skipped.
+
+```
+apt install python3-pytest python3-httpx flac genisoimage p7zip-full gddrescue
+python3 -m pytest
+```
+
+Tests never touch a real install: settings, state and logs go to a scratch folder (via `ULTIMATERIP_ROOT`). GitHub Actions runs the suite on every pull request with the Python packages from Ubuntu 24.04, Debian 13 and Debian 12.
+
 # Ideas
 * Configurable output folder and file names.

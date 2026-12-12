@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Fake abcde: reads the generated config, then behaves like a rip of a
+three-track album "Test Artist / Test Album": writes abcde's status file and
+WAVs in its work folder as it goes, and real FLACs (with the real flac and
+metaflac) plus a playlist into the music folder. $FAKE_ABCDE_EXIT sets the
+exit code; $FAKE_ABCDE_ERRORS writes an errors file."""
+import os, re, struct, subprocess, sys, time, wave
+
+conf = sys.argv[sys.argv.index("-c") + 1]
+cfg = dict(re.findall(r'^([A-Z]+)="?([^"\n]*)"?$', open(conf).read(), re.M))
+musicdir, work = cfg["OUTPUTDIR"], cfg["WAVOUTPUTDIR"]
+level = re.search(r"-(\d)\b", cfg["FLACOPTS"]).group(1)
+step = float(os.environ.get("FAKE_ABCDE_STEP", "0.05"))
+
+tmp = os.path.join(work, "abcde.2a0a1b03")
+os.makedirs(tmp)
+status = open(os.path.join(tmp, "status"), "a", buffering=1)
+with open(os.path.join(tmp, "cddbread.1"), "w") as f:
+    f.write("DTITLE=Test Artist / Test Album\n")
+status.write("cddb-choice=1\n")
+album = os.path.join(musicdir, "Test Artist", "Test Album")
+os.makedirs(album, exist_ok=True)
+names = []
+for n in (1, 2, 3):
+    wav = os.path.join(tmp, "track%02d.wav" % n)
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        for _ in range(3):
+            w.writeframes(struct.pack("<hh", 3000, 3000) * (750 * 588 // 3))
+            time.sleep(step)
+    status.write("readtrack-%d\n" % n)
+    name = "%02d - Song %d.flac" % (n, n)
+    names.append(name)
+    out = os.path.join(album, name)
+    subprocess.run(["flac", "-s", "-" + level, "-f", "-o", out, wav], check=True)
+    subprocess.run(["metaflac", "--set-tag=ARTIST=Test Artist", "--set-tag=ALBUM=Test Album",
+                    "--set-tag=TITLE=Song %d" % n, "--set-tag=TRACKNUMBER=%d" % n,
+                    "--set-tag=CDDB=2a0a1b03", out], check=True)
+    status.write("encodetrack-%d\n" % n)
+with open(os.path.join(album, "Test Album.m3u"), "w") as f:
+    f.write("\n".join(names) + "\n")
+if os.environ.get("FAKE_ABCDE_ERRORS"):
+    with open(os.path.join(tmp, "errors"), "w") as f:
+        f.write(os.environ["FAKE_ABCDE_ERRORS"] + "\n")
+sys.exit(int(os.environ.get("FAKE_ABCDE_EXIT", "0")))

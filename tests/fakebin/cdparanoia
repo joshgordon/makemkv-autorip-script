@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Fake cdparanoia.
+
+-Q -d DRIVE  prints a three-track TOC whose track 1 starts at $FAKE_PREGAP
+             (default 450 sectors = 6 s), but only for drives named in
+             $FAKE_AUDIO_DEVS (comma-separated basenames); others fail, like
+             a non-audio disc.
+-d DRIVE -- 0 OUT.wav  writes the pregap as a WAV: a tone, or silence when
+             $FAKE_SILENT=1. $FAKE_PREGAP_FAIL=1 makes the read fail.
+"""
+import math, os, struct, sys, wave
+
+args = sys.argv[1:]
+drive = args[args.index("-d") + 1] if "-d" in args else ""
+pregap = int(os.environ.get("FAKE_PREGAP", "450"))
+
+if "-Q" in args:
+    if os.path.basename(drive) not in os.environ.get("FAKE_AUDIO_DEVS", "").split(","):
+        sys.stderr.write("Unable to open disc.\n")
+        sys.exit(1)
+    out = ["cdparanoia III release 10.2", "", "Table of contents (audio tracks only):",
+           "track        length               begin        copy pre ch",
+           "==========================================================="]
+    start = pregap
+    for n in (1, 2, 3):
+        out.append("  %d.      750 [00:10.00]      %d [00:%02d.00]    no   no  2" % (n, start, start // 75))
+        start += 750
+    out.append("TOTAL     2250 [00:30.00]    (audio only)")
+    sys.stderr.write("\n".join(out) + "\n")
+    sys.exit(0)
+
+if "--" in args:
+    if os.environ.get("FAKE_PREGAP_FAIL") == "1":
+        sys.exit(1)
+    silent = os.environ.get("FAKE_SILENT") == "1"
+    with wave.open(args[-1], "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(44100)
+        frames = bytearray()
+        for i in range(pregap * 588):
+            v = 0 if silent else int(8000 * math.sin(i / 20))
+            frames += struct.pack("<hh", v, v)
+        w.writeframes(bytes(frames))
+    sys.exit(0)
+sys.exit(1)

@@ -15,7 +15,7 @@ from pathlib import Path
 
 import config
 
-LOGS_DIR = config.SCRIPT_DIR / "logs"
+LOGS_DIR = config.DATA_DIR / "logs"
 
 # blkid, udevadm and friends live in sbin, which cron and non-root users on
 # Debian often don't have in PATH. Children (abcde, ...) inherit this too.

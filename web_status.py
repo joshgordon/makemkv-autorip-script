@@ -25,7 +25,7 @@ import tlsutil
 from cluster import TOKEN_HEADER, Cluster, token_ok
 
 SCRIPT_DIR = Path(__file__).parent
-LOGS_DIR = SCRIPT_DIR / "logs"
+LOGS_DIR = common.LOGS_DIR
 STATIC_DIR = SCRIPT_DIR / "static"
 
 connected: set[WebSocket] = set()
@@ -275,6 +275,7 @@ app.add_middleware(
 )
 
 limiter = auth.LoginLimiter()
+LOGIN_FAIL_DELAY = 1  # seconds added to every wrong password
 
 
 def _client(request):
@@ -343,7 +344,7 @@ async def api_login(request: Request):
     ok = await asyncio.to_thread(auth.verify_password, password, auth.password_hash())
     if not ok:
         limiter.failed(addr)
-        await asyncio.sleep(1)  # slow down guessing
+        await asyncio.sleep(LOGIN_FAIL_DELAY)  # slow down guessing
         return JSONResponse({"ok": False, "error": "wrong password"}, status_code=401)
     limiter.succeeded(addr)
     request.session.clear()
