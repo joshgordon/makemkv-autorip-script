@@ -162,3 +162,22 @@ def test_forwarded_eject_is_accepted_with_the_cluster_token(client, monkeypatch)
 def test_eject_for_an_unknown_node(client):
     r = client.post("/api/eject", json={"drive": "/dev/sr0", "node": "elsewhere"})
     assert r.status_code == 404 and ejects() == []
+
+
+def test_startup_runs_background_jobs():
+    """The drive watchers start through this hook; FastAPI versions that
+    ignore the lifespan argument would leave them silently not running."""
+    import asyncio
+    started = []
+
+    async def job():
+        started.append(True)
+        await asyncio.sleep(3600)
+
+    web_status.background.append(job)
+    try:
+        with TestClient(web_status.app):
+            pass
+    finally:
+        web_status.background.remove(job)
+    assert started == [True]

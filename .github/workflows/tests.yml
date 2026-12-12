@@ -26,11 +26,9 @@ jobs:
           - name: Debian 13 (trixie)
             container: debian:trixie
             experimental: false
-          # Debian 12's python3-fastapi may predate the lifespan API (0.93);
-          # this job tells us whether the package can support it.
           - name: Debian 12 (bookworm)
             container: debian:bookworm
-            experimental: true
+            experimental: false
     steps:
       - uses: actions/checkout@v6
 

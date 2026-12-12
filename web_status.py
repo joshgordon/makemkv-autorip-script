@@ -2,6 +2,7 @@
 """UltimateRip status dashboard web server."""
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -261,8 +262,28 @@ async def lifespan(app: FastAPI):
     await cluster.stop()
 
 
-# No auto-generated API docs: they'd be an unauthenticated map of the API.
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+def _make_app():
+    # No auto-generated API docs: they'd be an unauthenticated map of the API.
+    opts = dict(docs_url=None, redoc_url=None, openapi_url=None)
+    if "lifespan" in inspect.signature(FastAPI.__init__).parameters:
+        return FastAPI(lifespan=lifespan, **opts)
+    # FastAPI < 0.93 (Debian 12 ships 0.92) silently ignores lifespan=, which
+    # would leave the drive watchers and live updates not running. Drive the
+    # same context manager from the older startup/shutdown events instead.
+    running = {}
+
+    async def start():
+        running["cm"] = lifespan(None)
+        await running["cm"].__aenter__()
+
+    async def stop():
+        if "cm" in running:
+            await running.pop("cm").__aexit__(None, None, None)
+
+    return FastAPI(on_startup=[start], on_shutdown=[stop], **opts)
+
+
+app = _make_app()
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Cookies are shared by every port on a host, so name the session per port.
 app.add_middleware(
