@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import contextlib
 import os
 import shutil
 import stat
@@ -39,10 +40,8 @@ def tree_size(path):
     total = 0
     for root, _, files in os.walk(path):
         for f in files:
-            try:
+            with contextlib.suppress(OSError):
                 total += os.lstat(os.path.join(root, f)).st_size
-            except OSError:
-                pass
     return total
 
 
@@ -129,12 +128,11 @@ async def mount(drive, logfile):
     mnt = mount_point(drive)
     if mnt:
         return mnt, None
-    if common.have("udisksctl"):
-        if await common.run("udisksctl", "mount", "-b", drive, "--no-user-interaction", "-o", "ro",
-                            log_to=logfile) == 0:
-            mnt = mount_point(drive)
-            if mnt:
-                return mnt, "udisks"
+    if common.have("udisksctl") and await common.run(
+            "udisksctl", "mount", "-b", drive, "--no-user-interaction", "-o", "ro", log_to=logfile) == 0:
+        mnt = mount_point(drive)
+        if mnt:
+            return mnt, "udisks"
     if os.geteuid() == 0:
         mnt = tempfile.mkdtemp(prefix="ultimaterip-")
         if await common.run("mount", "-o", "ro", drive, mnt, log_to=logfile) == 0:
@@ -146,9 +144,8 @@ async def mount(drive, logfile):
 async def unmount(drive, mnt, how, logfile):
     if how == "udisks":
         await common.run("udisksctl", "unmount", "-b", drive, "--no-user-interaction", log_to=logfile)
-    elif how == "mount":
-        if await common.run("umount", mnt, log_to=logfile) == 0:
-            os.rmdir(mnt)
+    elif how == "mount" and await common.run("umount", mnt, log_to=logfile) == 0:
+        os.rmdir(mnt)
 
 
 def copy_files(src, dest, logfile):

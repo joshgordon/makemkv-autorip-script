@@ -1,0 +1,46 @@
+name: Tests
+
+# Runs the test suite with each distribution's own Python packages (what the
+# Debian package uses), so version differences show up here first.
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    container: ${{ matrix.container }}
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Ubuntu 24.04
+            container: ""
+            experimental: false
+          - name: Debian 13 (trixie)
+            container: debian:trixie
+            experimental: false
+          - name: Debian 12 (bookworm)
+            container: debian:bookworm
+            experimental: false
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install packages
+        run: |
+          SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO=sudo
+          $SUDO apt-get update -qq
+          $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            python3 python3-pytest python3-httpx \
+            python3-fastapi python3-uvicorn python3-itsdangerous python3-websockets python3-zmq \
+            openssl udev flac genisoimage p7zip-full gddrescue >/dev/null
+          /usr/bin/python3 -c "import fastapi, starlette; print('fastapi', fastapi.__version__, 'starlette', starlette.__version__)"
+
+      - name: Test
+        run: /usr/bin/python3 -m pytest -v

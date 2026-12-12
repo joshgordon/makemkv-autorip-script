@@ -14,9 +14,9 @@ from common import have, log, output, udev_props
 VIDEO_DIRS = ("VIDEO_TS", "BDMV", "HVDVD_TS")
 
 # isoinfo -f prints paths like /VIDEO_TS or /BDMV;1
-_ISO_VIDEO = re.compile(r"^/(%s)(/|;|$)" % "|".join(VIDEO_DIRS), re.I | re.M)
+_ISO_VIDEO = re.compile(r"^/({})(/|;|$)".format("|".join(VIDEO_DIRS)), re.I | re.M)
 # 7z l prints a table whose last column is the path, e.g. "BDMV" or "BDMV/index.bdmv"
-_7Z_VIDEO = re.compile(r"(^|\s)(%s)([/\\]|$)" % "|".join(VIDEO_DIRS), re.I | re.M)
+_7Z_VIDEO = re.compile(r"(^|\s)({})([/\\]|$)".format("|".join(VIDEO_DIRS)), re.I | re.M)
 _TRACK_LINE = re.compile(r"^ +\d+\. ", re.M)
 
 

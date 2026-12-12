@@ -85,7 +85,7 @@ def wav_peak(path):
                 a = array.array("h", frames)
                 if sys.byteorder == "big":
                     a.byteswap()
-                peak = max(peak, max(abs(x) for x in a))
+                peak = max(peak, *(abs(x) for x in a))
     except Exception:
         return -1
 
@@ -121,7 +121,7 @@ async def rip_pregap(drive, pregap, workdir, logfile, status):
 
 
 def _album_title(tmp, status_lines):
-    choices = [l.split("=", 1)[1] for l in status_lines if l.startswith("cddb-choice=")]
+    choices = [line.split("=", 1)[1] for line in status_lines if line.startswith("cddb-choice=")]
     if not choices:
         return None
     try:
@@ -144,12 +144,12 @@ def progress(workdir, tracks):
     tmp = dirs[0]
     try:
         with open(os.path.join(tmp, "status"), errors="replace") as f:
-            lines = [l.strip() for l in f]
+            lines = [line.strip() for line in f]
     except OSError:
         return None
     total = len(tracks)
-    read = {int(m.group(1)) for l in lines if (m := re.fullmatch(r"readtrack-(\d+)", l))}
-    encoded = {int(m.group(1)) for l in lines if (m := re.fullmatch(r"encodetrack-(\d+)", l))}
+    read = {int(m.group(1)) for line in lines if (m := re.fullmatch(r"readtrack-(\d+)", line))}
+    encoded = {int(m.group(1)) for line in lines if (m := re.fullmatch(r"encodetrack-(\d+)", line))}
     pending = sorted(set(tracks) - read)
     track_pct, current, op = None, None, None
     if pending:
@@ -209,9 +209,9 @@ async def save_hidden_track(drive, wav, musicdir, started, discid, level, workdi
         return None
     out = track1.parent / "00 - Hidden Track.flac"
     _, tags = await common.output("metaflac", "--export-tags-to=-", str(track1))
-    keep = [l for l in tags.splitlines() if l and not re.match(r"(?i)(TITLE|TRACKNUMBER)=", l)]
+    keep = [line for line in tags.splitlines() if line and not re.match(r"(?i)(TITLE|TRACKNUMBER)=", line)]
     tagfile = workdir / "htoa.tags"
-    tagfile.write_text("\n".join(keep + ["TITLE=Hidden Track", "TRACKNUMBER=0"]) + "\n")
+    tagfile.write_text("\n".join([*keep, "TITLE=Hidden Track", "TRACKNUMBER=0"]) + "\n")
     if (await common.run("flac", "-s", f"-{level}", "-o", str(out), str(wav), log_to=logfile) != 0
             or await common.run("metaflac", f"--import-tags-from={tagfile}", str(out), log_to=logfile) != 0):
         log.warning("%s: encoding the hidden track failed (see %s)", drive, logfile)

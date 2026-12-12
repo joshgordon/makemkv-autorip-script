@@ -1,0 +1,25 @@
+# Linting for all Python here, including the extension-less fake tools.
+target-version = "py39"   # oldest Python we support (Debian 12 has 3.11)
+line-length = 120
+extend-include = ["tests/fakebin/*"]
+
+[lint]
+select = [
+    "E", "W",   # pycodestyle
+    "F",        # pyflakes: unused/undefined names
+    "B",        # bugbear: likely bugs
+    "UP",       # newer syntax available in Python 3.9
+    "SIM",      # simplifications
+    "PLE", "PLW",  # pylint errors and warnings
+    "RUF",      # ruff's own checks
+    "S",        # bandit: security
+]
+ignore = [
+    "S603", "S607",  # running external tools (makemkvcon, abcde, ...) is the point
+    "S110", "S112",  # deliberate "ignore and carry on" in best-effort code
+    "PLW0603",       # module-level state in the dashboard
+    "SIM108",        # ternaries aren't always clearer
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S108"]  # pytest asserts; scratch paths under /tmp
