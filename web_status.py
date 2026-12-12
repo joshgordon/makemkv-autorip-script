@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import auth
 import config
 import hostsetup
+import tlsutil
 from cluster import TOKEN_HEADER, Cluster, token_ok
 
 SCRIPT_DIR = Path(__file__).parent
@@ -122,6 +124,14 @@ def elapsed_since(start_time):
 
 NODE_NAME = read_setting("nodename") or socket.gethostname()
 
+# HTTPS (tls=on). A broken TLS setup stops the dashboard with a clear message
+# rather than silently falling back to plain HTTP.
+try:
+    TLS = tlsutil.setup()
+except RuntimeError as e:
+    print(f"[ERROR] HTTPS: {e}", file=sys.stderr, flush=True)
+    raise SystemExit(1)
+
 
 def get_status_data():
     """Snapshot of the rips on this host only."""
@@ -207,7 +217,7 @@ def local_state():
     return _local
 
 
-cluster = Cluster(read_setting, NODE_NAME, read_webport(), local_state)
+cluster = Cluster(read_setting, NODE_NAME, read_webport(), local_state, tls=TLS)
 
 
 def dashboard_data():
@@ -254,6 +264,7 @@ app.add_middleware(
     session_cookie=f"ultimaterip_session_{read_webport()}",
     max_age=30 * 24 * 3600,
     same_site="strict",   # other sites can't make the browser eject drives
+    https_only=bool(TLS),
 )
 
 limiter = auth.LoginLimiter()
@@ -486,5 +497,11 @@ if __name__ == "__main__":
     import uvicorn
     logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
     port = read_webport()
-    print(f"[INFO] Dashboard running at http://0.0.0.0:{port}", flush=True)
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")
+    ssl_args = {}
+    if TLS:
+        ssl_args = {"ssl_certfile": TLS["cert"], "ssl_keyfile": TLS["key"]}
+        kind = "self-signed certificate" if TLS["self_signed"] else TLS["cert"]
+        print(f"[INFO] Dashboard running at https://0.0.0.0:{port} ({kind}, sha256 {TLS['fingerprint']})", flush=True)
+    else:
+        print(f"[INFO] Dashboard running at http://0.0.0.0:{port}", flush=True)
+    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning", **ssl_args)

@@ -170,6 +170,12 @@ def checks():
         add("drive_access", not unreadable, "Drives accessible",
             f"'{user}' can't open {', '.join(unreadable)}. Add it to the cdrom group: sudo adduser {user} cdrom, then restart.")
 
+    mode = (config.get("cluster") or "off").lower()
+    if mode in ("peers", "zmq"):
+        add("clustertoken", bool(config.get("clustertoken")), "Cluster token set",
+            "Without one, other hosts' traffic isn't authenticated or encrypted and anyone on the "
+            "network can join. Set the same token on every host.", warn=True)
+
     if (config.get("audiorip") or "true").lower() != "false":
         audio = next(c for c in capabilities() if c["id"] == "audio")
         add("audio", audio["ok"], "Audio CD tools installed",
@@ -218,12 +224,24 @@ FIELDS = [
      "Default: this machine's hostname. Must be unique in a cluster.", {"restart": True}),
     ("Dashboard", "webport", "Dashboard port", "int", "8080",
      "", {"restart": True, "min": 1, "max": 65535}),
+    ("Dashboard", "tls", "HTTPS", "select", "off",
+     "on: serve the dashboard over HTTPS, with the certificate below or a generated self-signed one.",
+     {"restart": True, "options": ["off", "on"]}),
+    ("Dashboard", "tlscert", "Certificate (PEM)", "path", "",
+     "Leave both empty for a self-signed certificate (browsers will warn about it).", {"restart": True}),
+    ("Dashboard", "tlskey", "Certificate key (PEM)", "path", "", "", {"restart": True}),
     ("Cluster", "cluster", "Cluster mode", "select", "off",
      "Show several ripping hosts on one dashboard.", {"restart": True, "options": ["off", "peers", "zmq"]}),
     ("Cluster", "clusterpeers", "Peers / seeds", "text", "",
      "peers: other dashboards as host:port. zmq: optional seed hosts. Comma-separated.", {"restart": True}),
     ("Cluster", "clustertoken", "Cluster token", "secret", "",
-     "Shared secret; must match on every host.", {"restart": True}),
+     "Shared secret; must match on every host. Also encrypts ZeroMQ traffic.", {"restart": True}),
+    ("Cluster", "clusterencrypt", "Encrypt ZeroMQ traffic", "bool", "true",
+     "Uses keys derived from the cluster token. Turn off only while upgrading hosts one at a time.",
+     {"restart": True}),
+    ("Cluster", "clustertlsverify", "Check other hosts' HTTPS certificates (peers mode)", "bool", "true",
+     "Turn off for self-signed certificates in peers mode: still encrypted, but not protected against "
+     "impersonation. ZeroMQ mode doesn't need this.", {"restart": True}),
     ("Cluster", "clustername", "Cluster name (zmq)", "text", "default",
      "Hosts only join others with the same name.", {"restart": True}),
     ("Cluster", "clusterport", "ZeroMQ port", "int", "5556", "", {"restart": True, "min": 1, "max": 65535}),
