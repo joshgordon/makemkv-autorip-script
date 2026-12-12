@@ -126,7 +126,7 @@ Required: `apt install python3-zmq`. Open TCP `clusterport` and UDP `clusterbeac
 * **`cluster=peers`:** the token guards `/ws/node` and `/api/node`. Traffic is only encrypted when the dashboards use HTTPS (`tls=on`): peers then connect with `wss://` and `https://`, and other hosts' certificates are checked against the system's CAs. For self-signed certificates set `clustertlsverify=false`, which keeps traffic encrypted but doesn't protect against impersonation, or use `cluster=zmq`. A peer listed as `https://host:port` or `http://host:port` uses that scheme; a bare `host:port` is assumed to match this host's `tls` setting.
 
 # Debian package
-On Debian and Ubuntu you can install the scripts from the project's apt repository instead of a git checkout. The package pulls in every dependency except MakeMKV, runs as a systemd service, and updates with `apt upgrade`. It needs `python3-fastapi` 0.93 or newer, which rules out some older releases (Ubuntu 22.04, for example). It's tested on Ubuntu 24.04.
+On Debian and Ubuntu you can install UltimateRip from the project's apt repository instead of a git checkout. The package pulls in every dependency except MakeMKV, runs as a systemd service, and updates with `apt upgrade`. It needs `python3-fastapi` 0.93 or newer, which rules out some older releases (Ubuntu 22.04, for example); it's developed against the package versions in Ubuntu 24.04.
 
 ```
 sudo install -d -m 0755 /etc/apt/keyrings
