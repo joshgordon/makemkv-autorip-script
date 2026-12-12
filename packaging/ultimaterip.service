@@ -7,7 +7,7 @@ After=network-online.target local-fs.target remote-fs.target
 
 [Service]
 Type=simple
-ExecStart=/usr/lib/ultimaterip/wrapper.sh
+ExecStart=/usr/bin/python3 /usr/lib/ultimaterip/ultimaterip.py
 # To rip as your own user (so files on the output share are owned by you),
 # run `systemctl edit ultimaterip` and set User= and Group=.
 # Keep the supplementary groups: cdrom gives access to /dev/sr* and /dev/sg*,
@@ -20,7 +20,7 @@ SupplementaryGroups=cdrom ultimaterip
 StateDirectory=ultimaterip
 LogsDirectory=ultimaterip
 # HOME comes from User='s passwd entry (/var/lib/ultimaterip for the
-# packaged user), which is where makemkvcon and wrapper.sh look for .MakeMKV.
+# packaged user), which is where makemkvcon looks for .MakeMKV.
 # No drives found yet (or a crash): try again shortly.
 Restart=on-failure
 RestartSec=30
