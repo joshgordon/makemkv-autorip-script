@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="284 212 456 456" role="img" aria-label="UltimateRip">
+<defs>
+<radialGradient id="bg" cx="0.5" cy="0.45" r="0.7"><stop offset="0" stop-color="#141b24"/><stop offset="1" stop-color="#0b0f14"/></radialGradient>
+<radialGradient id="shade" cx="0.5" cy="0.5" r="0.5"><stop offset="0.35" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#1b3550" stop-opacity="0.45"/></radialGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dfe9f2"/><stop offset="1" stop-color="#4f6f8c"/></linearGradient>
+<linearGradient id="blade" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#cfdbe6"/><stop offset="1" stop-color="#7f97ad"/></linearGradient>
+<clipPath id="disc"><circle cx="512" cy="440" r="222"/></clipPath>
+</defs>
+<g clip-path="url(#disc)">
+<path d="M512,440 L812.0,440.0 L801.8,517.6Z" fill="#dfe8f1"/>
+<path d="M512,440 L801.8,517.6 L771.8,590.0Z" fill="#9fbcd4"/>
+<path d="M512,440 L771.8,590.0 L724.1,652.1Z" fill="#5aaee3"/>
+<path d="M512,440 L724.1,652.1 L662.0,699.8Z" fill="#c3d4e3"/>
+<path d="M512,440 L662.0,699.8 L589.6,729.8Z" fill="#e9f0f6"/>
+<path d="M512,440 L589.6,729.8 L512.0,740.0Z" fill="#7ea6c6"/>
+<path d="M512,440 L512.0,740.0 L434.4,729.8Z" fill="#3f9fe0"/>
+<path d="M512,440 L434.4,729.8 L362.0,699.8Z" fill="#b6cadc"/>
+<path d="M512,440 L362.0,699.8 L299.9,652.1Z" fill="#dfe8f1"/>
+<path d="M512,440 L299.9,652.1 L252.2,590.0Z" fill="#9fbcd4"/>
+<path d="M512,440 L252.2,590.0 L222.2,517.6Z" fill="#5aaee3"/>
+<path d="M512,440 L222.2,517.6 L212.0,440.0Z" fill="#c3d4e3"/>
+<path d="M512,440 L212.0,440.0 L222.2,362.4Z" fill="#e9f0f6"/>
+<path d="M512,440 L222.2,362.4 L252.2,290.0Z" fill="#7ea6c6"/>
+<path d="M512,440 L252.2,290.0 L299.9,227.9Z" fill="#3f9fe0"/>
+<path d="M512,440 L299.9,227.9 L362.0,180.2Z" fill="#b6cadc"/>
+<path d="M512,440 L362.0,180.2 L434.4,150.2Z" fill="#dfe8f1"/>
+<path d="M512,440 L434.4,150.2 L512.0,140.0Z" fill="#9fbcd4"/>
+<path d="M512,440 L512.0,140.0 L589.6,150.2Z" fill="#5aaee3"/>
+<path d="M512,440 L589.6,150.2 L662.0,180.2Z" fill="#c3d4e3"/>
+<path d="M512,440 L662.0,180.2 L724.1,227.9Z" fill="#e9f0f6"/>
+<path d="M512,440 L724.1,227.9 L771.8,290.0Z" fill="#7ea6c6"/>
+<path d="M512,440 L771.8,290.0 L801.8,362.4Z" fill="#3f9fe0"/>
+<path d="M512,440 L801.8,362.4 L812.0,440.0Z" fill="#b6cadc"/>
+<circle cx="512" cy="440" r="222" fill="url(#shade)"/></g>
+<circle cx="512" cy="440" r="222" fill="none" stroke="url(#rim)" stroke-width="5"/>
+<circle cx="512" cy="440" r="88" fill="#1d2b3a"/>
+<circle cx="512" cy="440" r="74" fill="#9fb4c8" stroke="#c9d6e2" stroke-width="3"/>
+<circle cx="512" cy="440" r="52" fill="#13202d"/>
+<circle cx="512" cy="440" r="44" fill="#b7c8d8"/>
+<circle cx="512" cy="440" r="32" fill="#06090d" stroke="#2a3b4c" stroke-width="3"/>
+
+<circle cx="512" cy="440" r="30" fill="#06090d" stroke="#3a4f63" stroke-width="3"/>
+</svg>
