@@ -133,12 +133,12 @@ Required: `apt install python3-zmq`. Open TCP `clusterport` and UDP `clusterbeac
 * **`cluster=peers`:** the token guards `/ws/node` and `/api/node`. Traffic is only encrypted when the dashboards use HTTPS (`tls=on`): peers then connect with `wss://` and `https://`, and other hosts' certificates are checked against the system's CAs. For self-signed certificates set `clustertlsverify=false`, which keeps traffic encrypted but doesn't protect against impersonation, or use `cluster=zmq`. A peer listed as `https://host:port` or `http://host:port` uses that scheme; a bare `host:port` is assumed to match this host's `tls` setting.
 
 # Debian package
-On Debian and Ubuntu you can install UltimateRip from the project's apt repository instead of a git checkout. The package pulls in every dependency except MakeMKV, runs as a systemd service, and updates with `apt upgrade`. It needs `python3-fastapi` 0.92 or newer, which Debian 12, Debian 13 and Ubuntu 24.04 all have; the test suite runs against each of them.
+On Debian and Ubuntu you can install UltimateRip from the project's apt repository at [ultimaterip.jmg.dev](https://ultimaterip.jmg.dev), which also has a landing page and a live demo of the dashboard, instead of a git checkout. The package pulls in every dependency except MakeMKV, runs as a systemd service, and updates with `apt upgrade`. It needs `python3-fastapi` 0.92 or newer, which Debian 12, Debian 13 and Ubuntu 24.04 all have; the test suite runs against each of them.
 
 ```
 sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://joshgordon.github.io/ultimaterip/key.asc | sudo tee /etc/apt/keyrings/ultimaterip.asc >/dev/null
-echo "deb [signed-by=/etc/apt/keyrings/ultimaterip.asc] https://joshgordon.github.io/ultimaterip ./" \
+curl -fsSL https://ultimaterip.jmg.dev/key.asc | sudo tee /etc/apt/keyrings/ultimaterip.asc >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/ultimaterip.asc] https://ultimaterip.jmg.dev ./" \
   | sudo tee /etc/apt/sources.list.d/ultimaterip.list
 sudo apt update && sudo apt install ultimaterip
 ```
@@ -163,10 +163,10 @@ Upgrades don't restart the service, so a rip in progress isn't interrupted. Run 
 The package isn't tied to a specific host or user, so it works the same on every ripping station, cluster mode included.
 
 ## Publishing releases (maintainers)
-Pushing a tag like `v1.2.0` builds `ultimaterip_1.2.0_all.deb`, lints it, and attaches it to a GitHub release. Tags like `v1.3.0-rc1` become pre-releases, versioned `1.3.0~rc1` so they sort before `1.3.0`. The *apt repository* workflow then rebuilds the signed repository from every release's `.deb` and publishes it on GitHub Pages. Pull requests only build and lint the package.
+Pushing a tag like `v1.2.0` builds `ultimaterip_1.2.0_all.deb`, lints it, and attaches it to a GitHub release. Tags like `v1.3.0-rc1` become pre-releases, versioned `1.3.0~rc1` so they sort before `1.3.0`. The *apt repository* workflow then rebuilds the signed repository from every release's `.deb` and publishes it on GitHub Pages, together with the website (`site/`: a landing page and a demo of the real dashboard on made-up data, built by `packaging/build-site.py`). Changes to `site/` or `static/` on master republish the site too, once the first release exists. Pull requests only build and lint the package.
 
 One-time setup:
-1. **Settings → Pages → Source: GitHub Actions.**
+1. **Settings → Pages → Source: GitHub Actions**, and **Custom domain: `ultimaterip.jmg.dev`** (tick *Enforce HTTPS* once the certificate is issued). In DNS, add `ultimaterip.jmg.dev CNAME joshgordon.github.io`. Verifying `jmg.dev` under your GitHub account's *Settings → Pages* stops anyone else claiming subdomains of it.
 2. Create a signing key and store it as a repository secret. Keep a backup of it somewhere safe: if it's lost, every host has to install a new `key.asc`.
    ```
    export GNUPGHOME=$(mktemp -d)
@@ -177,7 +177,7 @@ One-time setup:
    If the key has a passphrase, also set `APT_SIGNING_PASSPHRASE`.
 3. Tag and push: `git tag v1.0.0 && git push origin v1.0.0`.
 
-To build a package locally: `packaging/build-deb.sh [version]`. The result goes in `dist/`.
+To build a package locally: `packaging/build-deb.sh [version]`. The result goes in `dist/`. To preview the website: `packaging/build-site.py /tmp/site https://ultimaterip.jmg.dev ultimaterip_X_all.deb && python3 -m http.server -d /tmp/site`.
 
 # Tests
 The test suite runs without any optical drives or MakeMKV: `tests/fakebin` holds small stand-ins for the tools that need hardware (`makemkvcon`, `cdparanoia`, `abcde`, `cd-discid`, `eject`), and disc images play the part of discs. Where the real tools are installed (`flac`, `ddrescue`, `isoinfo`, `7z`, `genisoimage`, `openssl`) they're used; tests that need a missing one are skipped.

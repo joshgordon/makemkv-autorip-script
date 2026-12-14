@@ -4,3 +4,4 @@ dist/
 state/
 __pycache__/
 *.pyc
+_site/

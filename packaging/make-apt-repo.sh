@@ -4,18 +4,20 @@
 #   packaging/make-apt-repo.sh DEBDIR OUTDIR KEYID [PAGES_URL]
 #
 # KEYID is a secret key already in the gpg keyring. Produces, in OUTDIR:
-#   *.deb  Packages  Packages.gz  Release  Release.gpg  InRelease  key.asc  index.html
+#   *.deb  Packages  Packages.gz  Release  Release.gpg  InRelease  key.asc
+#   plus the website (index.html, demo/, static/): see build-site.py
 # Clients use it with:
 #   deb [signed-by=/etc/apt/keyrings/ultimaterip.asc] PAGES_URL ./
 #
 # A flat repository (no dists/ tree) suits a single architecture-independent
 # package. Needs apt-ftparchive (apt-utils) and gpg.
 set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
 
 DEBDIR="$1"
 OUT="$2"
 KEYID="$3"
-URL="${4:-https://REPLACE-ME.github.io/ultimaterip}"
+URL="${4:-https://ultimaterip.jmg.dev}"
 URL="${URL%/}"
 
 mkdir -p "$OUT"
@@ -45,19 +47,6 @@ fi
 gpg --batch --armor --export "$KEYID" > key.asc
 
 latest="$(printf '%s\n' ultimaterip_*_all.deb | sort -V | tail -1)"
-cat > index.html <<EOF
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>ultimaterip apt repository</title>
-<style>body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;line-height:1.5}pre{background:#f4f4f4;padding:1rem;overflow-x:auto}</style>
-</head><body>
-<h1>ultimaterip apt repository</h1>
-<p>Packages for <a href="https://github.com/joshgordon/ultimaterip">ultimaterip</a>. Latest: <a href="$latest">$latest</a></p>
-<pre>sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL $URL/key.asc | sudo tee /etc/apt/keyrings/ultimaterip.asc &gt;/dev/null
-echo "deb [signed-by=/etc/apt/keyrings/ultimaterip.asc] $URL ./" \\
-  | sudo tee /etc/apt/sources.list.d/ultimaterip.list
-sudo apt update &amp;&amp; sudo apt install ultimaterip</pre>
-<p>MakeMKV itself is not included; install it separately.</p>
-</body></html>
-EOF
+# The landing page and dashboard demo share the site with the repository.
+python3 "$HERE/build-site.py" . "$URL" "$latest"
 echo "apt repository with ${#debs[@]} package(s) written to $OUT"
