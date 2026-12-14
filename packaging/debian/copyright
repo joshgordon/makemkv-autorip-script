@@ -1,0 +1,8 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: ultimaterip
+Source: https://github.com/joshgordon/ultimaterip
+
+Files: *
+Copyright: Leo (ThisIsTenou), Josh Gordon, Nick Cromwell and contributors
+License: unspecified
+ The upstream repository does not include a license file.

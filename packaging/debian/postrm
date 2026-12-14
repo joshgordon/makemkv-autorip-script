@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+remove)
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	fi
+	;;
+purge)
+	# Undo `systemctl enable` (the unit file is already gone).
+	rm -f /etc/systemd/system/multi-user.target.wants/ultimaterip.service
+	if [ -d /run/systemd/system ]; then
+		systemctl daemon-reload >/dev/null 2>&1 || true
+	fi
+	# MakeMKV's config, rip logs and dashboard history. Ripped files in
+	# outputdir are never touched. The system user is left in place, as is
+	# usual for Debian packages.
+	rm -rf /var/lib/ultimaterip /var/log/ultimaterip /etc/ultimaterip
+	;;
+esac
+
+exit 0

@@ -1,0 +1,54 @@
+name: Release
+
+# Pull requests: build and lint the .deb.
+# Tags (v1.2.3): also create a GitHub release with the .deb attached; the
+# "apt repository" workflow then republishes the apt repo on GitHub Pages.
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0  # git describe needs tags
+
+      - name: Build .deb
+        id: build
+        run: |
+          version=""
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="$GITHUB_REF_NAME"; fi
+          deb="$(packaging/build-deb.sh "$version")"
+          echo "deb=$deb" >> "$GITHUB_OUTPUT"
+          dpkg-deb --info "$deb"
+
+      - name: Lint
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends lintian >/dev/null
+          lintian --fail-on error --tag-display-limit 0 "${{ steps.build.outputs.deb }}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb
+          path: ${{ steps.build.outputs.deb }}
+
+      - name: Attach to GitHub release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEB: ${{ steps.build.outputs.deb }}
+        run: |
+          prerelease=""
+          case "$GITHUB_REF_NAME" in *-rc*|*-alpha*|*-beta*) prerelease="--prerelease" ;; esac
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$DEB" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$DEB" --verify-tag --generate-notes $prerelease
+          fi

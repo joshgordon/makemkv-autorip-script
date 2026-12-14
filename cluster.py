@@ -34,7 +34,7 @@ import urllib.request
 import uuid
 from datetime import datetime
 
-log = logging.getLogger("autorip.cluster")
+log = logging.getLogger("ultimaterip.cluster")
 
 STALE_AFTER = 10      # seconds without an update before a node is shown offline
 FORGET_AFTER = 300    # seconds before an offline node is dropped entirely
@@ -45,6 +45,8 @@ HISTORY_SINGLE = 10   # completions shown on a single-host dashboard (as before)
 HISTORY_CLUSTER = 20  # completions shown when several hosts are merged
 
 TOPIC_PREFIX = b"mkv1/"
+# Wire-protocol id, deliberately unchanged by the rename to UltimateRip so
+# hosts on old and new versions still find each other.
 BEACON_SVC = "makemkv-autorip"
 TOKEN_HEADER = "X-Cluster-Token"
 

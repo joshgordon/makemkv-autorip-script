@@ -1,0 +1,31 @@
+[Unit]
+Description=MakeMKV automatic disc ripper
+Documentation=https://github.com/joshgordon/ultimaterip
+# Rips are usually written to a NAS share, so wait for network filesystems.
+Wants=network-online.target
+After=network-online.target local-fs.target remote-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/ultimaterip/wrapper.sh
+# To rip as your own user (so files on the output share are owned by you),
+# run `systemctl edit ultimaterip` and set User= and Group=.
+# Keep the supplementary groups: cdrom gives access to /dev/sr* and /dev/sg*,
+# ultimaterip lets the service read /etc/ultimaterip/settings.cfg.
+User=ultimaterip
+Group=ultimaterip
+SupplementaryGroups=cdrom ultimaterip
+# ~/.MakeMKV lives in the state directory; rip logs and dashboard status in
+# the logs directory. systemd creates both and hands them to User= on start.
+StateDirectory=ultimaterip
+LogsDirectory=ultimaterip
+# HOME comes from User='s passwd entry (/var/lib/ultimaterip for the
+# packaged user), which is where makemkvcon and wrapper.sh look for .MakeMKV.
+# No drives found yet (or a crash): try again shortly.
+Restart=on-failure
+RestartSec=30
+# Stop the drive loops, rips and dashboard together.
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

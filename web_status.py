@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MakeMKV AutoRip status dashboard web server."""
+"""UltimateRip status dashboard web server."""
 
 import asyncio
 import json
@@ -256,7 +256,7 @@ DASHBOARD_HTML = """\
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>MakeMKV AutoRip Dashboard</title>
+<title>UltimateRip Dashboard</title>
 <style>
   [x-cloak] { display: none !important; }
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -323,7 +323,7 @@ DASHBOARD_HTML = """\
 <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3/dist/cdn.min.js"></script>
 </head>
 <body x-data="dashboard()" x-cloak>
-<h1><span class="dot"></span> MakeMKV AutoRip Dashboard</h1>
+<h1><span class="dot"></span> UltimateRip Dashboard</h1>
 
 <div class="nodes" x-show="multi()">
   <template x-for="n in nodes" :key="n.name">
