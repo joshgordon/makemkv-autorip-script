@@ -37,7 +37,8 @@ def _have_perl_module(name):
     if not _have("perl"):
         return False
     try:
-        return subprocess.run(["perl", f"-M{name}", "-e", "1"], capture_output=True, timeout=10).returncode == 0
+        return subprocess.run(["perl", f"-M{name}", "-e", "1"], capture_output=True, timeout=10,
+                              check=False).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
@@ -112,7 +113,7 @@ def drives():
         props = {}
         try:
             text = subprocess.run(["udevadm", "info", "--query=property", f"--name={dev}"],
-                                  capture_output=True, text=True, timeout=5).stdout
+                                  capture_output=True, text=True, timeout=5, check=False).stdout
             props = dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -168,7 +169,8 @@ def checks():
     unreadable = [d["device"] for d in found if not d["accessible"]]
     if found:
         add("drive_access", not unreadable, "Drives accessible",
-            f"'{user}' can't open {', '.join(unreadable)}. Add it to the cdrom group: sudo adduser {user} cdrom, then restart.")
+            f"'{user}' can't open {', '.join(unreadable)}. Add it to the cdrom group: "
+            f"sudo adduser {user} cdrom, then restart.")
 
     mode = (config.get("cluster") or "off").lower()
     if mode in ("peers", "zmq"):

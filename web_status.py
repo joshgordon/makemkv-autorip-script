@@ -2,6 +2,7 @@
 """UltimateRip status dashboard web server."""
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -25,7 +26,7 @@ import tlsutil
 from cluster import TOKEN_HEADER, Cluster, token_ok
 
 SCRIPT_DIR = Path(__file__).parent
-LOGS_DIR = SCRIPT_DIR / "logs"
+LOGS_DIR = common.LOGS_DIR
 STATIC_DIR = SCRIPT_DIR / "static"
 
 connected: set[WebSocket] = set()
@@ -130,7 +131,7 @@ try:
     TLS = tlsutil.setup()
 except RuntimeError as e:
     print(f"[ERROR] HTTPS: {e}", file=sys.stderr, flush=True)
-    raise SystemExit(1)
+    raise SystemExit(1) from None
 
 
 def get_status_data():
@@ -261,8 +262,28 @@ async def lifespan(app: FastAPI):
     await cluster.stop()
 
 
-# No auto-generated API docs: they'd be an unauthenticated map of the API.
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+def _make_app():
+    # No auto-generated API docs: they'd be an unauthenticated map of the API.
+    opts = dict(docs_url=None, redoc_url=None, openapi_url=None)
+    if "lifespan" in inspect.signature(FastAPI.__init__).parameters:
+        return FastAPI(lifespan=lifespan, **opts)
+    # FastAPI < 0.93 (Debian 12 ships 0.92) silently ignores lifespan=, which
+    # would leave the drive watchers and live updates not running. Drive the
+    # same context manager from the older startup/shutdown events instead.
+    running = {}
+
+    async def start():
+        running["cm"] = lifespan(None)
+        await running["cm"].__aenter__()
+
+    async def stop():
+        if "cm" in running:
+            await running.pop("cm").__aexit__(None, None, None)
+
+    return FastAPI(on_startup=[start], on_shutdown=[stop], **opts)
+
+
+app = _make_app()
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 # Cookies are shared by every port on a host, so name the session per port.
 app.add_middleware(
@@ -275,6 +296,7 @@ app.add_middleware(
 )
 
 limiter = auth.LoginLimiter()
+LOGIN_FAIL_DELAY = 1  # seconds added to every wrong password
 
 
 def _client(request):
@@ -343,7 +365,7 @@ async def api_login(request: Request):
     ok = await asyncio.to_thread(auth.verify_password, password, auth.password_hash())
     if not ok:
         limiter.failed(addr)
-        await asyncio.sleep(1)  # slow down guessing
+        await asyncio.sleep(LOGIN_FAIL_DELAY)  # slow down guessing
         return JSONResponse({"ok": False, "error": "wrong password"}, status_code=401)
     limiter.succeeded(addr)
     request.session.clear()
@@ -509,7 +531,8 @@ def serve():
         print(f"[INFO] Dashboard running at https://0.0.0.0:{port} ({kind}, sha256 {TLS['fingerprint']})", flush=True)
     else:
         print(f"[INFO] Dashboard running at http://0.0.0.0:{port}", flush=True)
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning", **ssl_args)
+    # all interfaces on purpose: the dashboard is meant to be reached over the LAN
+    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning", **ssl_args)  # noqa: S104
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ fi
 "${GPG[@]}" --armor --detach-sign -o Release.gpg Release
 gpg --batch --armor --export "$KEYID" > key.asc
 
-latest="$(ls -1 ultimaterip_*_all.deb | sort -V | tail -1)"
+latest="$(printf '%s\n' ultimaterip_*_all.deb | sort -V | tail -1)"
 cat > index.html <<EOF
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>ultimaterip apt repository</title>

@@ -49,7 +49,7 @@ TOPIC_PREFIX = b"mkv1/"
 # Wire-protocol id, deliberately unchanged by the rename to UltimateRip so
 # hosts on old and new versions still find each other.
 BEACON_SVC = "makemkv-autorip"
-TOKEN_HEADER = "X-Cluster-Token"
+TOKEN_HEADER = "X-Cluster-Token"  # noqa: S105 - a header name, not a secret
 
 
 # --------------------------------------------------------------------------
@@ -259,8 +259,8 @@ def merge(self_name, local, store, clustered):
         for name, entry, online, age in store.entries():
             st = entry["state"]
             nodes.append({"name": name, "online": online, "self": False, "age": int(age)})
-            for item in st.get("active", []):
-                item = dict(item, node=name)
+            for rip in st.get("active", []):
+                item = dict(rip, node=name)
                 if online and item.get("elapsed_seconds") is not None:
                     item["elapsed_seconds"] += int(age)
                 if not online:

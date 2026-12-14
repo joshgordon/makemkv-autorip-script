@@ -126,7 +126,7 @@ Required: `apt install python3-zmq`. Open TCP `clusterport` and UDP `clusterbeac
 * **`cluster=peers`:** the token guards `/ws/node` and `/api/node`. Traffic is only encrypted when the dashboards use HTTPS (`tls=on`): peers then connect with `wss://` and `https://`, and other hosts' certificates are checked against the system's CAs. For self-signed certificates set `clustertlsverify=false`, which keeps traffic encrypted but doesn't protect against impersonation, or use `cluster=zmq`. A peer listed as `https://host:port` or `http://host:port` uses that scheme; a bare `host:port` is assumed to match this host's `tls` setting.
 
 # Debian package
-On Debian and Ubuntu you can install UltimateRip from the project's apt repository instead of a git checkout. The package pulls in every dependency except MakeMKV, runs as a systemd service, and updates with `apt upgrade`. It needs `python3-fastapi` 0.93 or newer, which rules out some older releases (Ubuntu 22.04, for example); it's developed against the package versions in Ubuntu 24.04.
+On Debian and Ubuntu you can install UltimateRip from the project's apt repository instead of a git checkout. The package pulls in every dependency except MakeMKV, runs as a systemd service, and updates with `apt upgrade`. It needs `python3-fastapi` 0.92 or newer, which Debian 12, Debian 13 and Ubuntu 24.04 all have; the test suite runs against each of them.
 
 ```
 sudo install -d -m 0755 /etc/apt/keyrings
@@ -171,6 +171,16 @@ One-time setup:
 3. Tag and push: `git tag v1.0.0 && git push origin v1.0.0`.
 
 To build a package locally: `packaging/build-deb.sh [version]`. The result goes in `dist/`.
+
+# Tests
+The test suite runs without any optical drives or MakeMKV: `tests/fakebin` holds small stand-ins for the tools that need hardware (`makemkvcon`, `cdparanoia`, `abcde`, `cd-discid`, `eject`), and disc images play the part of discs. Where the real tools are installed (`flac`, `ddrescue`, `isoinfo`, `7z`, `genisoimage`, `openssl`) they're used; tests that need a missing one are skipped.
+
+```
+apt install python3-pytest python3-httpx flac genisoimage p7zip-full gddrescue
+python3 -m pytest
+```
+
+Tests never touch a real install: settings, state and logs go to a scratch folder (via `ULTIMATERIP_ROOT`). GitHub Actions runs the suite on every pull request with the Python packages from Ubuntu 24.04, Debian 13 and Debian 12.
 
 # Ideas
 * Configurable output folder and file names.

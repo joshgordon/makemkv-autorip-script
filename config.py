@@ -12,6 +12,7 @@ directory next to the code in a git checkout. Text after '#' is a comment;
 surrounding whitespace and quotes are dropped.
 """
 
+import contextlib
 import os
 import re
 import shlex
@@ -19,8 +20,11 @@ import tempfile
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-SETTINGS_FILE = SCRIPT_DIR / "settings.cfg"
-STATE_DIR = SCRIPT_DIR / "state"
+# Where settings.cfg, state/ and logs/ live: next to the code unless
+# ULTIMATERIP_ROOT says otherwise (the tests use this for a scratch folder).
+DATA_DIR = Path(os.environ.get("ULTIMATERIP_ROOT") or SCRIPT_DIR)
+SETTINGS_FILE = DATA_DIR / "settings.cfg"
+STATE_DIR = DATA_DIR / "state"
 LOCAL_FILE = STATE_DIR / "settings.local.cfg"
 
 _KEY_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)[ \t]*=(.*)$")
@@ -121,8 +125,6 @@ def update(changes):
         os.chmod(tmp, 0o600)
         os.replace(tmp, LOCAL_FILE)
     except BaseException:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(tmp)
-        except OSError:
-            pass
         raise

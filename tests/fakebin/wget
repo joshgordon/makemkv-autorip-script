@@ -1,0 +1,4 @@
+#!/usr/bin/env python3
+"""Fake wget: abcde needs it on PATH; the fake abcde never calls it."""
+import sys
+sys.exit(0)

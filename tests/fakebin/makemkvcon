@@ -1,0 +1,58 @@
+#!/usr/bin/env python3
+"""Fake makemkvcon. Every call is logged as JSON to
+$ULTIMATERIP_ROOT/makemkv-calls.log.
+
+info disc:9999   lists drives: index 0 is a look-alike device named
+                 "$FAKE_MKV_DRIVE" + "0", index 1 is $FAKE_MKV_DRIVE.
+info disc:N      title list per $FAKE_MKV_MODE: normal (a movie and extras),
+                 decoy (120 near-identical feature-length titles), tv (30
+                 episodes) or empty (no titles).
+mkv / backup     writes --messages and --progress files and an output file
+                 (or a BDMV folder for backup); exits $FAKE_MKV_EXIT.
+"""
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+with open(os.path.join(os.environ["ULTIMATERIP_ROOT"], "makemkv-calls.log"), "a") as f:
+    f.write(json.dumps(args) + "\n")
+drive = os.environ.get("FAKE_MKV_DRIVE", "/dev/sr0")
+mode = os.environ.get("FAKE_MKV_MODE", "normal")
+
+if "info" in args and "disc:9999" in args:
+    print(f'DRV:0,2,999,1,"BD-RE FAKE","OTHER","{drive}0"')
+    print('DRV:1,2,999,1,"BD-RE FAKE","{}","{}"'.format(os.environ.get("FAKE_MKV_DISCNAME", "MKV_NAME"), drive))
+    print('DRV:2,256,999,0,"","",""')
+    sys.exit(0)
+if "info" in args:
+    lengths = {
+        "normal": ["1:52:10", "0:03:20", "0:12:01"],
+        "decoy": [f"2:01:{i % 60:02d}" for i in range(120)] + ["0:01:00", "0:02:00"],
+        "tv": [f"0:44:{i:02d}" for i in range(30)],
+        "empty": [],
+    }[mode]
+    print(f"TCOUNT:{len(lengths)}")
+    for i, length in enumerate(lengths):
+        print(f'TINFO:{i},9,0,"{length}"')
+    sys.exit(0)
+
+dest = args[-1]
+progress = next(a.split("=", 1)[1] for a in args if a.startswith("--progress="))
+messages = next(a.split("=", 1)[1] for a in args if a.startswith("--messages="))
+os.makedirs(dest, exist_ok=True)
+with open(messages, "w") as m:
+    m.write(f'MSG:5014,0,2,"Saving 3 titles into directory","%1","3","file://{dest}"\n')
+with open(progress, "w") as p:
+    for v in (0, 32768, 65536):
+        p.write(f'PRGC:5057,0,"Saving to MKV file"\nPRGV:{v},{v // 2},65536\n')
+if "backup" in args:
+    os.makedirs(os.path.join(dest, "BDMV"), exist_ok=True)
+else:
+    with open(os.path.join(dest, "title_t00.mkv"), "wb") as f:
+        f.write(b"\0" * 1000)
+code = int(os.environ.get("FAKE_MKV_EXIT", "0"))
+if code > 1:
+    with open(messages, "a") as m:
+        m.write("MSG:2003,0,1,\"Error 'Scsi error' occurred while reading\"\n")
+sys.exit(code)

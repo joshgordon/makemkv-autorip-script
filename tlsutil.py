@@ -82,11 +82,12 @@ def setup():
         if not (SELF_CERT.exists() and SELF_KEY.exists()):
             try:
                 _generate()
-            except FileNotFoundError:
+            except FileNotFoundError as e:
                 raise RuntimeError("tls=on needs openssl to make a self-signed certificate (apt install openssl), "
-                                   "or set tlscert and tlskey")
+                                   "or set tlscert and tlskey") from e
             except subprocess.CalledProcessError as e:
-                raise RuntimeError(f"couldn't generate a certificate: {e.stderr.decode(errors='replace').strip()}")
+                stderr = e.stderr.decode(errors="replace").strip()
+                raise RuntimeError(f"couldn't generate a certificate: {stderr}") from e
         cert, key = str(SELF_CERT), str(SELF_KEY)
     elif not (cert and key):
         raise RuntimeError("set both tlscert and tlskey (or neither, for a self-signed certificate)")
@@ -98,5 +99,5 @@ def setup():
     try:
         ssl.create_default_context(ssl.Purpose.CLIENT_AUTH).load_cert_chain(cert, key)
     except (ssl.SSLError, OSError) as e:
-        raise RuntimeError(f"can't use {cert} / {key}: {e}")
+        raise RuntimeError(f"can't use {cert} / {key}: {e}") from e
     return {"cert": cert, "key": key, "self_signed": self_signed, "fingerprint": fingerprint(cert)}
