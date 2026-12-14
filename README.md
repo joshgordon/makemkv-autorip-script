@@ -1,4 +1,9 @@
-<p align="center"><img src="static/logo.svg" alt="UltimateRip: disc extraction software" width="360"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="static/logo.svg">
+    <img src="static/logo-light.svg" alt="UltimateRip: disc extraction software" width="360">
+  </picture>
+</p>
 
 # UltimateRip
 *Formerly MakeMKV-AutoRip-Script.*
