@@ -102,6 +102,13 @@ The password hash and the key that signs login cookies are stored in `state/sett
 
 With cluster mode, a dashboard that forwards an eject to another host authenticates with `clustertoken`, so set the same token on every host that has a password.
 
+## HTTPS
+Set `tls=on` (on the settings page, or in `settings.cfg`) and restart to serve the dashboard over HTTPS on the same port:
+* **Your own certificate:** set `tlscert` and `tlskey` to PEM files the service user can read, for example from an internal CA or Let's Encrypt (DNS challenge).
+* **No certificate:** with both empty, a self-signed one is generated once in `state/tls/` (`/var/lib/ultimaterip/tls` in the package). It covers the host name, `<host>.local` and the LAN address. Browsers will warn about it until you trust it. Delete the two files to make a new one, for example after renaming the host.
+
+With HTTPS on, the login cookie is only sent over HTTPS, and the dashboard link in the log and Slack uses `https://`. A broken setup (missing or unreadable files, key not matching the certificate) stops the dashboard with a clear error rather than quietly falling back to HTTP.
+
 ## Multiple ripping stations (cluster mode)
 If you have more than one ripping machine, their dashboards can be combined so any of them shows every drive on every host. This is off by default (`cluster=off`): a single machine works exactly as before and doesn't need any extra packages.
 
@@ -119,7 +126,9 @@ No extra packages are needed beyond what uvicorn already uses for WebSockets (`p
 **`cluster=zmq`: automatic discovery over ZeroMQ.** Turn it on for every host and they find each other: each host broadcasts a small UDP beacon on the LAN (`clusterbeaconport`, default 5670), publishes its status on a ZeroMQ PUB socket (`clusterport`, default 5556), and subscribes to every host it hears from. Each status message also lists the hosts the sender can see, so a host that's only seeded with one other host (`clusterpeers=ripper1`) finds the rest from there. That covers routed networks and VLANs where broadcast doesn't reach. Use `clustername` to keep two clusters on one LAN apart.
 Required: `apt install python3-zmq`. Open TCP `clusterport` and UDP `clusterbeaconport` between hosts.
 
-**Security:** the dashboard has no login in either mode, the same as before. Anyone who can reach port 8080 can see the status and eject drives. Setting the same `clustertoken` on every host signs ZeroMQ messages (unsigned or wrongly signed ones are ignored) and makes `/ws/node` and `/api/node` refuse requests without the token. Keep the dashboard on a trusted network.
+**Security:** set the same `clustertoken` on every host.
+* **`cluster=zmq`:** the token signs every message and **encrypts all cluster traffic**. ZeroMQ's CURVE keys are derived from the token, so there are no key files to copy around, and only hosts with the token can connect. Each host also announces its HTTPS certificate's fingerprint over this channel, so forwarded ejects work with self-signed certificates and are still protected against impersonation. While upgrading hosts one at a time, `clusterencrypt=false` lets old and new versions talk (signed but unencrypted).
+* **`cluster=peers`:** the token guards `/ws/node` and `/api/node`. Traffic is only encrypted when the dashboards use HTTPS (`tls=on`): peers then connect with `wss://` and `https://`, and other hosts' certificates are checked against the system's CAs. For self-signed certificates set `clustertlsverify=false`, which keeps traffic encrypted but doesn't protect against impersonation, or use `cluster=zmq`. A peer listed as `https://host:port` or `http://host:port` uses that scheme; a bare `host:port` is assumed to match this host's `tls` setting.
 
 # Debian package
 On Debian and Ubuntu you can install the scripts from the project's apt repository instead of a git checkout. The package pulls in every dependency except MakeMKV, runs as a systemd service, and updates with `apt upgrade`. It needs `python3-fastapi` 0.93 or newer, which rules out some older releases (Ubuntu 22.04, for example). It's tested on Ubuntu 24.04.

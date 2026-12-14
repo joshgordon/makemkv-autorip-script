@@ -25,12 +25,13 @@ Only the standard library is imported at module level; ``websockets`` and
 import asyncio
 import hashlib
 import hmac
+import http.client
 import json
 import logging
 import socket
+import ssl
 import time
-import urllib.error
-import urllib.request
+import urllib.parse
 import uuid
 from datetime import datetime
 
@@ -83,6 +84,65 @@ def parse_hostport(entry, default_port):
     return host, int(port) if port.isdigit() else default_port
 
 
+def parse_peer(entry, default_port, default_scheme):
+    """'host[:port]' or 'http(s)://host[:port]' -> (scheme, host, port)."""
+    scheme = default_scheme
+    low = entry.strip().lower()
+    if low.startswith(("https://", "wss://")):
+        scheme = "https"
+    elif low.startswith(("http://", "ws://")):
+        scheme = "http"
+    host, port = parse_hostport(entry, default_port)
+    return scheme, host, port
+
+
+def client_ssl_context(verify=True):
+    """For connections to other hosts. verify=False encrypts but doesn't
+    check who's on the other end (self-signed certificates)."""
+    ctx = ssl.create_default_context()
+    if not verify:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    return ctx
+
+
+def http_request(method, url, body=None, headers=None, pin=None, verify=True, timeout=15):
+    """Blocking HTTP(S) request -> (status, body bytes).
+
+    pin: sha256 of the server certificate, learned over the encrypted, signed
+    ZeroMQ channel. When given, the certificate is checked against it instead
+    of against CAs, so self-signed certificates are safe to use."""
+    u = urllib.parse.urlsplit(url)
+    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    if u.scheme == "https":
+        ctx = client_ssl_context(verify=verify and not pin)
+        conn = http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=timeout, context=ctx)
+    else:
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=timeout)
+    try:
+        conn.connect()
+        if pin and u.scheme == "https":
+            der = conn.sock.getpeercert(binary_form=True)
+            if not der or hashlib.sha256(der).hexdigest() != pin:
+                raise ssl.SSLError(f"certificate of {u.hostname} doesn't match the one it announced")
+        conn.request(method, path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        return resp.status, resp.read()
+    finally:
+        conn.close()
+
+
+def curve_keys(token):
+    """CURVE keypair (z85) derived from the cluster token: every host with the
+    token gets the same keys, so no key files need handing out. The server key
+    is also the only client key the ZAP handler accepts."""
+    import zmq
+    from zmq.utils import z85
+    seed = hashlib.sha256(b"ultimaterip-curve-v1:" + token.encode()).digest()
+    secret = z85.encode(seed)
+    return zmq.curve_public(secret), secret
+
+
 def split_list(value):
     return [p.strip() for p in (value or "").replace(";", ",").replace(" ", ",").split(",") if p.strip()]
 
@@ -123,7 +183,7 @@ class PeerStore:
         self.self_name = self_name
         self.nodes = {}
 
-    def update(self, state, web=None, endpoint=None, instance=None):
+    def update(self, state, web=None, endpoint=None, instance=None, pin=None):
         name = state.get("node")
         if not name:
             return
@@ -142,6 +202,7 @@ class PeerStore:
             "web": web or (prev or {}).get("web"),
             "endpoint": endpoint or (prev or {}).get("endpoint"),
             "instance": instance,
+            "pin": pin,
         }
 
     def prune(self):
@@ -160,6 +221,10 @@ class PeerStore:
     def web_url(self, name):
         e = self.nodes.get(name)
         return e["web"] if e else None
+
+    def pin(self, name):
+        e = self.nodes.get(name)
+        return e.get("pin") if e else None
 
     def online_endpoints(self):
         now = time.monotonic()
@@ -225,10 +290,17 @@ def merge(self_name, local, store, clustered):
 class Cluster:
     """Shares local state with other hosts. ``mode`` is off, peers or zmq."""
 
-    def __init__(self, settings, node_name, web_port, local_state):
-        """settings: callable(key) -> str|None; local_state: callable() -> dict."""
+    def __init__(self, settings, node_name, web_port, local_state, tls=None):
+        """settings: callable(key) -> str|None; local_state: callable() -> dict;
+        tls: this dashboard's TLS setup (tlsutil.setup()) or None."""
         self.node = node_name
         self.web_port = web_port
+        self.tls = tls
+        self.scheme = "https" if tls else "http"
+        def flag(key, default):
+            return (settings(key) or default).lower() not in ("false", "no", "0", "off")
+        self.tls_verify = flag("clustertlsverify", "true")
+        self.encrypt = flag("clusterencrypt", "true")
         self.local_state = local_state
         mode = (settings("cluster") or "off").strip().lower()
         if mode in ("", "false", "no", "0", "none"):
@@ -290,42 +362,41 @@ class Cluster:
         if not base:
             return False, f"unknown node {node!r}"
         body = json.dumps({"drive": drive, "node": node}).encode()
-        req = urllib.request.Request(base + "/api/eject", data=body, method="POST",
-                                     headers={"Content-Type": "application/json"})
+        headers = {"Content-Type": "application/json"}
         if self.token:
-            req.add_header(TOKEN_HEADER, self.token)
-
-        def send():
-            try:
-                with urllib.request.urlopen(req, timeout=15) as r:
-                    return json.loads(r.read() or b"{}")
-            except urllib.error.HTTPError as e:
-                if e.code == 401:
-                    return {"ok": False, "error": f"{node} requires a login for ejects; "
-                            "set the same clustertoken on both hosts"}
-                try:
-                    return json.loads(e.read() or b"{}")
-                except ValueError:
-                    return {"ok": False, "error": f"HTTP {e.code} from {node}"}
-
+            headers[TOKEN_HEADER] = self.token
         try:
-            res = await asyncio.to_thread(send)
-        except Exception as e:  # unreachable host, timeout, bad JSON
+            status, raw = await asyncio.to_thread(
+                http_request, "POST", base + "/api/eject", body, headers,
+                pin=self.store.pin(node), verify=self.tls_verify)
+        except ssl.SSLError as e:
+            return False, (f"{node}'s certificate wasn't trusted ({e.reason or e}). For self-signed "
+                           "certificates use cluster=zmq, or set clustertlsverify=false")
+        except Exception as e:  # unreachable host, timeout
             return False, f"could not reach {node}: {e}"
+        if status == 401:
+            return False, f"{node} requires a login for ejects; set the same clustertoken on both hosts"
+        try:
+            res = json.loads(raw or b"{}")
+        except ValueError:
+            return False, f"HTTP {status} from {node}"
         return bool(res.get("ok")), res.get("error")
 
     # ---- peers mode: follow each peer's /ws/node ----------------------------
 
     async def _follow_peer(self, entry):
-        host, port = parse_hostport(entry, 8080)
-        base = f"http://{host}:{port}"
+        # Peers without an explicit http:// or https:// are assumed to be set
+        # up like this host.
+        scheme, host, port = parse_peer(entry, 8080, self.scheme)
+        base = f"{scheme}://{host}:{port}"
         try:
             import websockets
         except ImportError:
-            log.warning("python websockets package not found; polling %s over HTTP instead", base)
+            log.warning("python websockets package not found; polling %s instead", base)
             return await self._poll_peer(base)
 
-        url = f"ws://{host}:{port}/ws/node"
+        url = f"{'wss' if scheme == 'https' else 'ws'}://{host}:{port}/ws/node"
+        extra = {"ssl": client_ssl_context(self.tls_verify)} if scheme == "https" else {}
         headers = {TOKEN_HEADER: self.token} if self.token else {}
         # websockets 14 renamed extra_headers to additional_headers. Older
         # versions (Debian/Ubuntu ship 10.x) only reject the unknown name once
@@ -338,7 +409,7 @@ class Cluster:
         failing = False
         while True:
             try:
-                conn = websockets.connect(url, open_timeout=5, **{header_arg: headers})
+                conn = websockets.connect(url, open_timeout=5, **{header_arg: headers}, **extra)
                 async with conn as ws:
                     if failing:
                         log.info("reconnected to %s", url)
@@ -354,13 +425,14 @@ class Cluster:
             await asyncio.sleep(RETRY_EVERY)
 
     async def _poll_peer(self, base):
-        req = urllib.request.Request(base + "/api/node")
-        if self.token:
-            req.add_header(TOKEN_HEADER, self.token)
+        headers = {TOKEN_HEADER: self.token} if self.token else {}
 
         def get():
-            with urllib.request.urlopen(req, timeout=5) as r:
-                return json.loads(r.read())
+            status, raw = http_request("GET", base + "/api/node", headers=headers,
+                                       verify=self.tls_verify, timeout=5)
+            if status != 200:
+                raise RuntimeError(f"HTTP {status}")
+            return json.loads(raw)
 
         while True:
             try:
@@ -400,9 +472,40 @@ class Cluster:
         ctx = zmq.asyncio.Context.instance()
         pub = ctx.socket(zmq.PUB)
         pub.setsockopt(zmq.LINGER, 0)
-        pub.bind(f"tcp://*:{self.zmq_port}")
         self._sub = ctx.socket(zmq.SUB)
         self._sub.setsockopt(zmq.LINGER, 0)
+
+        authenticator = None
+        if self.token and self.encrypt:
+            if not zmq.has("curve"):
+                log.error("this libzmq has no CURVE support, so cluster traffic can't be encrypted; "
+                          "set clusterencrypt=false to run unencrypted. Running single-host.")
+                self.mode = "off"
+                return
+            public, secret = curve_keys(self.token)
+            # Only clients holding the token-derived key may subscribe.
+            from zmq.auth.asyncio import AsyncioAuthenticator
+
+            class _TokenHolders:
+                def callback(self, domain, key):
+                    return hmac.compare_digest(key, public)
+
+            authenticator = AsyncioAuthenticator(ctx)
+            authenticator.start()
+            authenticator.configure_curve_callback("*", credentials_provider=_TokenHolders())
+            pub.curve_server = True
+            pub.curve_secretkey = secret
+            pub.curve_publickey = public
+            self._sub.curve_serverkey = public
+            self._sub.curve_publickey = public
+            self._sub.curve_secretkey = secret
+            log.info("cluster traffic is encrypted (CURVE, keys derived from clustertoken)")
+        elif not self.token:
+            log.warning("no clustertoken: cluster traffic is neither authenticated nor encrypted")
+        else:
+            log.warning("clusterencrypt=false: cluster traffic is signed but not encrypted")
+
+        pub.bind(f"tcp://*:{self.zmq_port}")
         self._sub.setsockopt(zmq.SUBSCRIBE, self.topic)
         for seed in self.peers:
             self._connect(self._endpoint(*parse_hostport(seed, self.zmq_port)))
@@ -413,13 +516,17 @@ class Cluster:
         finally:
             pub.close()
             self._sub.close()
+            if authenticator:
+                authenticator.stop()
 
     async def _zmq_publish(self, pub):
         while True:
             msg = {
                 "node": self.node,
                 "instance": self.instance,
-                "web": f"http://{self.advertise}:{self.web_port}",
+                "web": f"{self.scheme}://{self.advertise}:{self.web_port}",
+                # lets other hosts pin our (possibly self-signed) certificate
+                "tls_fp": self.tls["fingerprint"] if self.tls else None,
                 "zmq": self.own_endpoint,
                 "peers": self.store.online_endpoints(),
                 "state": self.local_state(),
@@ -444,7 +551,7 @@ class Cluster:
                 continue
             state = dict(msg.get("state") or {}, node=msg.get("node"))
             self.store.update(state, web=msg.get("web"), endpoint=msg.get("zmq"),
-                              instance=msg.get("instance"))
+                              instance=msg.get("instance"), pin=msg.get("tls_fp"))
             # gossip: subscribe to whoever that peer can see
             self._connect(msg.get("zmq"))
             for ep in msg.get("peers") or []:
