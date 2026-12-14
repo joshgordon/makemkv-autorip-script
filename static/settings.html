@@ -4,13 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UltimateRip — Settings</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo-mark.svg">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
 <body x-data="settingsPage()" x-cloak>
 <header class="topbar">
-  <h1><span class="dot"></span> Settings <span class="title-node" x-text="node ? '· ' + node : ''"></span></h1>
+  <h1><a href="/" class="brand-link" title="Dashboard"><img class="brand" src="/static/logo-mark.svg" alt="UltimateRip"></a> Settings <span class="title-node" x-text="node ? '· ' + node : ''"></span></h1>
   <nav class="topnav">
     <a href="/" class="navlink">Dashboard</a>
     <button class="navlink" @click="logout()">Log out</button>
