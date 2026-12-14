@@ -324,13 +324,18 @@ class Cluster:
 
         url = f"ws://{host}:{port}/ws/node"
         headers = {TOKEN_HEADER: self.token} if self.token else {}
+        # websockets 14 renamed extra_headers to additional_headers. Older
+        # versions (Debian/Ubuntu ship 10.x) only reject the unknown name once
+        # the connection is opened, so pick by version rather than by TypeError.
+        try:
+            ws_major = int(websockets.__version__.split(".")[0])
+        except (AttributeError, ValueError):
+            ws_major = 0
+        header_arg = "additional_headers" if ws_major >= 14 else "extra_headers"
         failing = False
         while True:
             try:
-                try:
-                    conn = websockets.connect(url, additional_headers=headers, open_timeout=5)
-                except TypeError:  # websockets < 14
-                    conn = websockets.connect(url, extra_headers=headers, open_timeout=5)
+                conn = websockets.connect(url, open_timeout=5, **{header_arg: headers})
                 async with conn as ws:
                     if failing:
                         log.info("reconnected to %s", url)
