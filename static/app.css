@@ -130,3 +130,35 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .savebar .btn-primary { margin-top: 0; }
 .savebar .form-error { margin: 0; }
 .banner code { background: rgba(0,0,0,0.25); border-color: transparent; }
+
+/* drives panel */
+.section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.section-head h2 { margin-bottom: 14px; }
+.section-actions { margin-bottom: 10px; display: flex; gap: 8px; align-items: center; }
+.section-actions .form-error { margin: 0 8px 0 0; }
+.btn-small { margin-top: 0; padding: 6px 14px; font-size: 0.82rem; }
+.arrange-help { margin: -4px 0 12px; }
+.drive-group { margin-bottom: 14px; }
+.drive-group-name { color: #58a6ff; font-size: 0.85rem; font-weight: 600; margin-bottom: 8px; }
+.drive-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.drive-tile { background: #161b22; border: 1px solid #30363d; border-left: 4px solid #484f58; border-radius: 10px; padding: 14px 16px; }
+.drive-tile.stale { opacity: 0.55; }
+.drive-tile.st-ripping { border-left-color: #1f6feb; }
+.drive-tile.st-disc-ok, .drive-tile.st-not-ready { border-left-color: #3fb950; }
+.drive-tile.st-tray-open { border-left-color: #d29922; }
+.drive-tile.st-no-info, .drive-tile.st-gone { border-left-color: #f85149; }
+.drive-name { font-size: 1rem; font-weight: 600; color: #e6edf3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+.drive-state { font-size: 0.85rem; color: #c9d1d9; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drive-state .sdot { width: 8px; height: 8px; border-radius: 50%; background: #484f58; flex-shrink: 0; }
+.st-ripping .sdot { background: #1f6feb; animation: pulse 2s infinite; }
+.st-disc-ok .sdot, .st-not-ready .sdot { background: #3fb950; }
+.st-tray-open .sdot { background: #d29922; }
+.st-no-info .sdot, .st-gone .sdot { background: #f85149; }
+.progress-bar-bg.slim { height: 5px; margin: 8px 0 0; }
+.drive-name-input { width: 100%; background: #0d1117; border: 1px solid #30363d; border-radius: 6px; color: #e6edf3; padding: 6px 8px; font-size: 0.95rem; font-family: inherit; margin-bottom: 6px; }
+.move-btns { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+.move-btns .navlink { padding: 4px 12px; }
+.move-btns .navlink:disabled { opacity: 0.35; cursor: default; }
+.move-btns .linkbtn { padding: 0; margin-left: auto; }
+.secret-state { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.secret-state .field-help { margin: 0; }

@@ -53,6 +53,17 @@ def test_unreadable_is_unknown():
     assert asyncio.run(detect.detect(str(junk))) in ("unknown", "data")
 
 
+def test_dvd_or_blu_ray_without_visible_video_folders_goes_to_makemkv(monkeypatch):
+    # Blu-rays use UDF 2.50, which the listing tools don't always read: a
+    # missing BDMV isn't proof of a data disc, so MakeMKV gets to decide
+    # (it hands discs with no titles back to the data ripper).
+    iso = make_iso("bdlike", {"readme.txt": b"x"})
+    monkeypatch.setattr(detect, "udev_props", lambda d: {"ID_CDROM_MEDIA": "1", "ID_CDROM_MEDIA_BD": "1"})
+    assert asyncio.run(detect.detect(iso)) == "unknown"
+    monkeypatch.setattr(detect, "udev_props", lambda d: {"ID_CDROM_MEDIA": "1", "ID_CDROM_MEDIA_CD": "1"})
+    assert asyncio.run(detect.detect(iso)) == "data"
+
+
 @pytest.mark.parametrize("props,expected", [
     ({"ID_CDROM_MEDIA": "1", "ID_CDROM_MEDIA_CD": "1", "ID_CDROM_MEDIA_TRACK_COUNT_AUDIO": "12"}, True),
     ({"ID_CDROM_MEDIA": "1", "ID_CDROM_MEDIA_CD": "1", "ID_CDROM_MEDIA_TRACK_COUNT_AUDIO": "0"}, False),

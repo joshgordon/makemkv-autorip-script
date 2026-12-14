@@ -3,12 +3,13 @@ Upstream-Name: ultimaterip
 Source: https://github.com/joshgordon/ultimaterip
 
 Files: *
-Copyright: Leo (ThisIsTenou), Josh Gordon, Nick Cromwell and contributors
-License: unspecified
- The upstream repository does not include a license file.
+Copyright: 2026 Josh Gordon
+License: Expat
 
 Files: static/vendor/alpine.min.js
 Copyright: 2019-2025 Caleb Porzio and contributors
+License: Expat
+
 License: Expat
  Permission is hereby granted, free of charge, to any person obtaining a copy
  of this software and associated documentation files (the "Software"), to deal

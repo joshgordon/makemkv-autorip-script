@@ -54,6 +54,48 @@ def root(monkeypatch):
     return ROOT
 
 
+@pytest.fixture(autouse=True)
+def no_real_drives(monkeypatch):
+    """Never look at the test machine's own /dev/sr* devices."""
+    import driveinfo
+    monkeypatch.setattr(driveinfo, "_list_devices", list)
+    monkeypatch.setattr(driveinfo, "_ident", {})
+    monkeypatch.setattr(driveinfo, "_status", {})
+    monkeypatch.setattr(driveinfo, "_devices", ())
+
+
+class FakeDrives:
+    """Drives the dashboard sees: .add(device, serial=..., port=..., state=...),
+    then change .state[device] to open or close a tray."""
+
+    def __init__(self, monkeypatch):
+        import common
+        import driveinfo
+        self.props, self.state, self.polled = {}, {}, []
+        monkeypatch.setattr(driveinfo, "_list_devices", lambda: sorted(self.props))
+        monkeypatch.setattr(driveinfo, "STATUS_EVERY", 0)
+        monkeypatch.setattr(common, "udev_props", lambda dev: dict(self.props.get(dev, {})))
+
+        def tray(dev):
+            self.polled.append(dev)
+            return self.state[dev]
+        monkeypatch.setattr(driveinfo, "_tray_state", tray)
+
+    def add(self, device, serial=None, port=None, state="no-disc", model="PIONEER BD-RW"):
+        props = {"ID_VENDOR": model.split()[0], "ID_MODEL": model.split(None, 1)[1].replace(" ", "_")}
+        if serial:
+            props["ID_SERIAL_SHORT"] = serial
+        if port:
+            props["ID_PATH"] = port
+        self.props[device] = props
+        self.state[device] = state
+
+
+@pytest.fixture
+def fake_drives(monkeypatch):
+    return FakeDrives(monkeypatch)
+
+
 @pytest.fixture
 def settings():
     """settings(key=value, ...) rewrites settings.cfg (output folder kept)."""
@@ -94,7 +136,7 @@ def slack():
 
 def ejects():
     try:
-        return (ROOT / "eject.log").read_text().split()
+        return (ROOT / "eject.log").read_text().splitlines()
     except FileNotFoundError:
         return []
 

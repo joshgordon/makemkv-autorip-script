@@ -71,6 +71,11 @@ It shows active rips with per-title and overall progress bars, which title numbe
 apt install python3-fastapi uvicorn
 ```
 
+## Drives
+The dashboard shows a tile for every optical drive, whether or not it has a disc: empty, tray open, reading a disc, or ripping (with progress). Each tile has an **Eject** button, which becomes **Close** when the tray is open (slot-loading drives can't close themselves). Only ejecting a drive that's mid-rip asks first.
+
+**Arrange** lets you name each drive ("Top left", "Blu-ray") and put the tiles in the order the drives sit on your shelf; **eject to find it** opens a tray so you can tell which is which. Names are stored against the drive's serial number (or the port it's plugged into, for drives that don't report one), not against `sr0`/`sr1`, so they stay right when the kernel numbers the drives differently after a reboot or replug. They're kept in `state/drives.json` on the host that owns the drives; in a cluster each host's drives are grouped together and arranging them is forwarded to that host, like ejects.
+
 ## Settings page
 **Settings** (top right of the dashboard) shows three things, then every setting:
 - **A setup checklist:** MakeMKV installed, license key set, output folder exists and is writable by the user the rips run as, drives found and accessible, audio tools present. Each problem comes with the command that fixes it. The dashboard shows a banner while anything on it would stop rips from working.
@@ -83,11 +88,13 @@ Most settings apply from the next disc. Ones read only at startup (license key, 
 
 Settings need a login, because they include the cluster token and Slack webhook. On a host with no password yet, opening Settings asks you to create one first.
 
+Secrets (the MakeMKV license key, Slack webhook URL and cluster token) are write-only on this page: it shows whether each is set, and you can type a new value or **clear** it, but the saved value is never sent to the browser. To see one, read the settings file on the host.
+
 ## Login
 The dashboard has a single admin password. Until you set one, it works as it always has, with a banner saying anyone who can reach the page can eject drives. Click **Set a password** to create one.
 
 Once a password is set:
-- **Ejecting** a drive (and, later, changing settings) needs a login. Sessions last 30 days, and changing the password logs out every other session.
+- **Ejecting** a drive, arranging drives and changing settings need a login. Sessions last 30 days, and changing the password logs out every other session.
 - **Watching** the dashboard stays open to anyone. Set `webpublic=false` to require a login for that too.
 - **Guessing:** after 10 wrong passwords from one address, logins from it are refused for 5 minutes.
 
@@ -184,3 +191,6 @@ Tests never touch a real install: settings, state and logs go to a scratch folde
 
 # Ideas
 * Configurable output folder and file names.
+
+## License
+MIT. See [LICENSE](LICENSE). The bundled Alpine.js (`static/vendor/`) is also MIT.

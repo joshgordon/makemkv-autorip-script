@@ -258,11 +258,16 @@ FIELD_INDEX = {f[1]: f for f in FIELDS}
 
 
 def settings_view():
+    """Settings for the web UI. Secrets are never sent back, only whether
+    they're set: the page can replace or clear them but not show them."""
     out = []
     for section, key, label, typ, default, help_, extra in FIELDS:
+        value = config.get(key, "")
+        secret = typ == "secret"
         out.append({
             "section": section, "key": key, "label": label, "type": typ, "default": default,
-            "help": help_, "value": config.get(key, ""), "source": config.source(key),
+            "help": help_, "value": "" if secret else value, "is_set": bool(value),
+            "source": config.source(key),
             "restart": bool(extra.get("restart")), "options": extra.get("options"),
             "min": extra.get("min"), "max": extra.get("max"),
         })
