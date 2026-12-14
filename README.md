@@ -191,3 +191,6 @@ Tests never touch a real install: settings, state and logs go to a scratch folde
 
 # Ideas
 * Configurable output folder and file names.
+
+## License
+MIT. See [LICENSE](LICENSE). The bundled Alpine.js (`static/vendor/`) is also MIT.
