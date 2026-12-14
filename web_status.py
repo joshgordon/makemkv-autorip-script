@@ -16,11 +16,11 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+import config
 from cluster import TOKEN_HEADER, Cluster, token_ok
 
 SCRIPT_DIR = Path(__file__).parent
 LOGS_DIR = SCRIPT_DIR / "logs"
-SETTINGS_FILE = SCRIPT_DIR / "settings.cfg"
 STATIC_DIR = SCRIPT_DIR / "static"
 
 connected: set[WebSocket] = set()
@@ -28,16 +28,8 @@ node_watchers: set[WebSocket] = set()
 
 
 def read_setting(key):
-    # Match the key exactly, so e.g. "cluster" doesn't pick up "clusterpeers".
-    pattern = re.compile(rf"^{re.escape(key)}\s*=")
-    try:
-        for line in SETTINGS_FILE.read_text().splitlines():
-            if pattern.match(line):
-                val = line.split("=", 1)[1].split("#")[0].strip().strip('"')
-                return val
-    except Exception:
-        pass
-    return None
+    """Layered: state/settings.local.cfg (web UI), then settings.cfg."""
+    return config.get(key)
 
 
 def read_webport():
