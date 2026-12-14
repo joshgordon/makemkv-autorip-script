@@ -7,7 +7,6 @@ import logging
 import re
 import shutil
 import socket
-import subprocess
 import sys
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
@@ -19,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 import auth
+import common
 import config
 import hostsetup
 import tlsutil
@@ -148,7 +148,7 @@ def get_status_data():
             continue
 
         if data.get("status") == "ripping" and data.get("kind") in ("audio", "data"):
-            # audiorip.sh / datarip.sh write their progress straight into the status file
+            # the audio and data rippers write their progress straight into the status file
             active.append({
                 "node": NODE_NAME,
                 "kind": data.get("kind"),
@@ -243,14 +243,21 @@ async def broadcaster():
         await asyncio.sleep(1)
 
 
+# Extra jobs to run alongside the dashboard (async callables), e.g. the drive
+# watchers when started by ultimaterip.py.
+background = []
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global _local
     _local = get_status_data()
-    task = asyncio.create_task(broadcaster())
+    tasks = [asyncio.create_task(broadcaster())]
+    tasks += [asyncio.create_task(job()) for job in background]
     await cluster.start()
     yield
-    task.cancel()
+    for t in tasks:
+        t.cancel()
     await cluster.stop()
 
 
@@ -484,18 +491,16 @@ async def api_eject(request: Request):
             return JSONResponse({"ok": False, "error": f"unknown node {node!r}"}, status_code=404)
         ok, err = await cluster.forward_eject(node, drive)
         return JSONResponse({"ok": ok, "error": err}, status_code=200 if ok else 502)
-    try:
-        await asyncio.to_thread(subprocess.run, ["eject", drive], check=True, timeout=10)
+    if await common.eject(drive):
         return JSONResponse({"ok": True})
-    except subprocess.CalledProcessError as e:
-        return JSONResponse({"ok": False, "error": f"eject failed: {e}"}, status_code=500)
-    except Exception as e:
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    return JSONResponse({"ok": False, "error": "eject failed"}, status_code=500)
 
 
-if __name__ == "__main__":
+def serve():
+    """Run the dashboard (and any background jobs) until stopped."""
     import uvicorn
-    logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
+    if not logging.getLogger().handlers:
+        logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(name)s: %(message)s")
     port = read_webport()
     ssl_args = {}
     if TLS:
@@ -505,3 +510,9 @@ if __name__ == "__main__":
     else:
         print(f"[INFO] Dashboard running at http://0.0.0.0:{port}", flush=True)
     uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning", **ssl_args)
+
+
+if __name__ == "__main__":
+    # Dashboard only (no drive watching), e.g. on a machine that just shows
+    # other hosts in cluster mode. ultimaterip.py runs both.
+    serve()

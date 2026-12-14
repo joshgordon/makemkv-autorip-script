@@ -3,7 +3,7 @@ Version: @VERSION@
 Architecture: all
 Maintainer: Josh Gordon <github@joshgordon.net>
 Installed-Size: @SIZE@
-Depends: adduser, curl, eject, python3 (>= 3.9), python3-fastapi (>= 0.93), python3-itsdangerous, python3-uvicorn, openssl, setcd, udev
+Depends: adduser, eject, python3 (>= 3.9), python3-fastapi (>= 0.93), python3-itsdangerous, python3-uvicorn, openssl, udev
 Recommends: abcde, cd-discid, cdparanoia, flac, gddrescue, genisoimage, libmusicbrainz-discid-perl, libwebservice-musicbrainz-perl, p7zip-full, python3-websockets, wget
 Suggests: glyrc, imagemagick, python3-zmq, udisks2
 Section: video

@@ -20,7 +20,7 @@
 <div class="banner info" x-show="restartKeys.length">
   Saved. <span x-text="restartLabel()"></span> after a restart:
   <template x-if="systemd"><span>run <code>sudo systemctl restart ultimaterip</code></span></template>
-  <template x-if="!systemd"><span>stop and start <code>wrapper.sh</code></span></template>
+  <template x-if="!systemd"><span>stop and start <code>ultimaterip.py</code></span></template>
   when the drives are idle (a restart ejects them and stops any rip in progress).
 </div>
 <div class="banner ok" x-show="savedNote && !restartKeys.length" x-text="savedNote"></div>

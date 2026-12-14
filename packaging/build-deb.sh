@@ -6,7 +6,7 @@
 # VERSION defaults to `git describe` (v1.2.0 -> 1.2.0, v1.2.0-3-gabc -> 1.2.0+3.gabc).
 # OUTDIR defaults to dist/. Needs only dpkg-deb, gzip and coreutils.
 #
-# Layout: the scripts go to /usr/lib/ultimaterip unchanged. They look for
+# Layout: the code goes to /usr/lib/ultimaterip unchanged. It looks for
 # settings.cfg, logs/ and state/ next to themselves, so those are symlinks to
 # /etc/ultimaterip/settings.cfg, /var/log/ultimaterip and /var/lib/ultimaterip.
 set -euo pipefail
@@ -34,13 +34,13 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 umask 022
 
-# scripts
+# code
 install -d "$STAGE$APPDIR"
-for f in wrapper.sh autorip.sh audiorip.sh datarip.sh detect_disc.sh web_status.py; do
-	install -m 0755 "$ROOT/$f" "$STAGE$APPDIR/$f"
-done
-for f in common.sh cluster.py config.py auth.py hostsetup.py tlsutil.py; do
-	install -m 0644 "$ROOT/$f" "$STAGE$APPDIR/$f"
+install -m 0755 "$ROOT/ultimaterip.py" "$STAGE$APPDIR/ultimaterip.py"
+install -m 0755 "$ROOT/web_status.py" "$STAGE$APPDIR/web_status.py"
+for f in "$ROOT"/*.py; do
+	case "$(basename "$f")" in ultimaterip.py|web_status.py) continue ;; esac
+	install -m 0644 "$f" "$STAGE$APPDIR/$(basename "$f")"
 done
 # web UI: served as-is by web_status.py
 (cd "$ROOT" && find static -type f -print0) | while IFS= read -r -d '' f; do
@@ -51,7 +51,7 @@ ln -s /var/log/$PKG "$STAGE$APPDIR/logs"
 ln -s /var/lib/$PKG "$STAGE$APPDIR/state"   # web UI settings (settings.local.cfg) and other state
 
 install -d "$STAGE/usr/bin"
-ln -s ../lib/$PKG/wrapper.sh "$STAGE/usr/bin/$PKG"
+ln -s ../lib/$PKG/ultimaterip.py "$STAGE/usr/bin/$PKG"
 
 # config (a conffile: local edits survive upgrades)
 install -d "$STAGE/etc/$PKG"

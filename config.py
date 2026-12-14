@@ -1,4 +1,4 @@
-"""Layered settings, shared by the dashboard and (via common.sh) the rip scripts.
+"""Layered settings, used by everything: the dashboard and the rippers.
 
 Two files, first match wins:
 
@@ -8,9 +8,8 @@ Two files, first match wins:
                             the Debian package, a dpkg conffile).
 
 state/ is a symlink to /var/lib/ultimaterip in the package and a plain
-directory next to the scripts in a git checkout. Values are parsed the way
-common.sh's setting() does: text after '#' is a comment, surrounding
-whitespace and quotes are dropped.
+directory next to the code in a git checkout. Text after '#' is a comment;
+surrounding whitespace and quotes are dropped.
 """
 
 import os
@@ -25,12 +24,12 @@ STATE_DIR = SCRIPT_DIR / "state"
 LOCAL_FILE = STATE_DIR / "settings.local.cfg"
 
 _KEY_RE = re.compile(r"^([A-Za-z][A-Za-z0-9_]*)[ \t]*=(.*)$")
-# Characters the shell reader can't round-trip (comment marker, xargs quoting).
+# Characters that can't be written back safely (comment marker, quoting).
 _BAD_VALUE = re.compile(r"[#\"'\n\r\\]")
 
 
 def clean(raw):
-    """Value text after '=' -> the value common.sh's setting() would return."""
+    """Value text after '=' -> the setting's value."""
     v = raw.split("#", 1)[0].strip()
     try:
         return " ".join(shlex.split(v))
