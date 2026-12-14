@@ -16,6 +16,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import assets  # noqa: E402  (cache-busting ?v= hashes, shared with the dashboard)
 
 
 def main(out, base_url, latest):
@@ -28,7 +30,6 @@ def main(out, base_url, latest):
     leftover = re.findall(r"\{\{\w+\}\}", page)
     if leftover:
         raise SystemExit(f"unfilled placeholders in site/index.html: {leftover}")
-    (out / "index.html").write_text(page)
     for name in ("site.css", "apple-touch-icon.png", "og-image.jpg", "logo-square.svg"):
         shutil.copy2(ROOT / "site" / name, out / name)
 
@@ -36,6 +37,9 @@ def main(out, base_url, latest):
     if (out / "static").exists():
         shutil.rmtree(out / "static")
     shutil.copytree(ROOT / "static", out / "static")
+    css_v = assets.file_hash(out / "site.css")
+    page = assets.version_refs(page, out / "static").replace('href="site.css"', f'href="site.css?v={css_v}"')
+    (out / "index.html").write_text(page)
 
     # demo/: the dashboard page with relative asset paths (the site may not be
     # at the root of its host) and the pretend server loaded before app.js.
@@ -43,10 +47,12 @@ def main(out, base_url, latest):
     marker = '<script src="../static/app.js"></script>'
     if marker not in demo:
         raise SystemExit("static/index.html no longer loads app.js the way build-site.py expects")
-    demo = demo.replace(marker, '<script src="demo.js"></script>\n' + marker)
+    demo_v = assets.file_hash(ROOT / "site" / "demo.js")
+    demo = demo.replace(marker, f'<script src="demo.js?v={demo_v}"></script>\n' + marker)
     # No settings page or login in the demo.
     demo = demo.replace("</head>", "<style>.topnav { display: none; }</style>\n</head>")
     (out / "demo").mkdir(exist_ok=True)
+    demo = assets.version_refs(demo, out / "static")
     (out / "demo" / "index.html").write_text(demo)
     shutil.copy2(ROOT / "site" / "demo.js", out / "demo" / "demo.js")
     print(f"website written to {out}")

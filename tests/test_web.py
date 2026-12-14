@@ -266,3 +266,33 @@ def test_drive_actions_are_forwarded_to_the_host_that_owns_the_drive(client, mon
         ("basement", "/api/drives/layout", {"node": "basement", "order": ["serial:X"], "names": {}}),
     ]
     assert ejects() == []
+
+
+def test_pages_link_static_files_by_content_hash(client):
+    import re
+    import assets
+    html = client.get("/login").text
+    m = re.search(r'href="/static/app\.css\?v=([0-9a-f]{10})"', html)
+    assert m and m.group(1) == assets.file_hash(web_status.STATIC_DIR / "app.css")
+    assert not re.search(r'(href|src)="/static/[^"?]+"', html)  # nothing left unversioned
+    assert client.get("/login").headers["cache-control"] == "no-cache"
+
+
+def test_static_cache_headers(client):
+    versioned = client.get("/static/app.css?v=whatever")
+    assert versioned.status_code == 200 and "immutable" in versioned.headers["cache-control"]
+    assert client.get("/static/app.css").headers["cache-control"] == "no-cache"
+    assert "immutable" not in client.get("/static/nope.css?v=1").headers.get("cache-control", "")
+
+
+def test_version_changes_when_the_file_does(tmp_path):
+    import assets
+    (tmp_path / "a.css").write_text("one")
+    html = '<link href="/static/a.css"><img src="/static/missing.svg">'
+    first = assets.version_refs(html, tmp_path)
+    assert 'src="/static/missing.svg"' in first          # unknown files left alone
+    import os
+    import time
+    (tmp_path / "a.css").write_text("two!")
+    os.utime(tmp_path / "a.css", ns=(time.time_ns(), time.time_ns() + 10**9))
+    assert assets.version_refs(html, tmp_path) != first

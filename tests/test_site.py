@@ -20,6 +20,11 @@ def test_build_site():
 
     demo = (out / "demo" / "index.html").read_text()
     assert '"/static/' not in demo
-    assert demo.index('src="demo.js"') < demo.index('src="../static/app.js"')
+    assert demo.index('src="demo.js?v=') < demo.index('src="../static/app.js?v=')
+    # every static file the pages link to is stamped with its content hash
+    import re
+    assert not re.search(r'(href|src)="[^"]*static/[^"?]+"', demo)
+    assert re.search(r'src="static/logo\.svg\?v=[0-9a-f]{10}"', page)
+    assert 'href="site.css?v=' in (out / "index.html").read_text()
     assert (out / "demo" / "demo.js").exists()
     assert (out / "static" / "app.js").read_text() == (REPO / "static" / "app.js").read_text()

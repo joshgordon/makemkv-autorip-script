@@ -14,10 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
+import assets
 import auth
 import common
 import config
@@ -309,6 +310,23 @@ def _make_app():
 
 app = _make_app()
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.middleware("http")
+async def cache_headers(request: Request, call_next):
+    """Static files linked with ?v=<hash> never change, so browsers may keep
+    them for good; anything else is revalidated (a cheap 304 when unchanged),
+    so an upgrade never leaves a browser with stale styles or scripts."""
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        versioned = "v" in request.query_params and response.status_code in (200, 304)
+        response.headers["Cache-Control"] = assets.IMMUTABLE if versioned else assets.REVALIDATE
+    return response
+
+
+def _page(name):
+    html = (STATIC_DIR / name).read_text()
+    return HTMLResponse(assets.version_refs(html, STATIC_DIR), headers={"Cache-Control": assets.REVALIDATE})
 # Cookies are shared by every port on a host, so name the session per port.
 app.add_middleware(
     SessionMiddleware,
@@ -346,12 +364,12 @@ def _denied():
 async def dashboard(request: Request):
     if not auth.can_view(request.session):
         return RedirectResponse("/login", status_code=303)
-    return FileResponse(STATIC_DIR / "index.html")
+    return _page("index.html")
 
 
 @app.get("/login", include_in_schema=False)
 async def login_page():
-    return FileResponse(STATIC_DIR / "login.html")
+    return _page("login.html")
 
 
 @app.get("/settings", include_in_schema=False)
@@ -360,7 +378,7 @@ async def settings_page(request: Request):
     # real login: with no password yet, /login creates one first.
     if not auth.logged_in(request.session):
         return RedirectResponse("/login?next=/settings", status_code=303)
-    return FileResponse(STATIC_DIR / "settings.html")
+    return _page("settings.html")
 
 
 # ---- auth API ---------------------------------------------------------------
