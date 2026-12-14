@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UltimateRip — Settings</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js"></script>
+<script defer src="/static/vendor/alpine.min.js"></script>
+</head>
+<body x-data="settingsPage()" x-cloak>
+<header class="topbar">
+  <h1><span class="dot"></span> Settings <span class="title-node" x-text="node ? '· ' + node : ''"></span></h1>
+  <nav class="topnav">
+    <a href="/" class="navlink">Dashboard</a>
+    <button class="navlink" @click="logout()">Log out</button>
+  </nav>
+</header>
+
+<div class="banner info" x-show="restartKeys.length">
+  Saved. <span x-text="restartLabel()"></span> after a restart:
+  <template x-if="systemd"><span>run <code>sudo systemctl restart ultimaterip</code></span></template>
+  <template x-if="!systemd"><span>stop and start <code>wrapper.sh</code></span></template>
+  when the drives are idle (a restart ejects them and stops any rip in progress).
+</div>
+<div class="banner ok" x-show="savedNote && !restartKeys.length" x-text="savedNote"></div>
+<div class="banner warn" x-show="loadError" x-text="loadError"></div>
+
+<!-- setup checklist -->
+<section class="panel">
+  <h2 class="panel-title">Setup checklist</h2>
+  <p class="panel-sub" x-show="checks.length && problems() === 0">Everything needed for ripping is in place.</p>
+  <ul class="checklist">
+    <template x-for="c in checks" :key="c.id">
+      <li :class="c.level">
+        <span class="check-icon" x-text="c.ok ? '✓' : (c.level === 'warn' ? '!' : '✗')"></span>
+        <div>
+          <div class="check-label" x-text="c.label"></div>
+          <template x-if="c.fix">
+            <div class="check-fix"><span x-text="c.fix"></span>
+              <template x-if="c.id === 'password'"><a href="#password"> Set one below.</a></template>
+              <template x-if="c.link"><a :href="c.link" target="_blank" rel="noopener"> More</a></template>
+            </div>
+          </template>
+        </div>
+      </li>
+    </template>
+  </ul>
+</section>
+
+<!-- capabilities -->
+<section class="panel">
+  <h2 class="panel-title">What this host can rip</h2>
+  <table class="caps">
+    <tbody>
+      <template x-for="cap in capabilities" :key="cap.id">
+        <tr>
+          <td class="cap-label">
+            <span x-text="cap.label"></span>
+            <div class="cap-note" x-show="cap.note" x-text="cap.note"></div>
+          </td>
+          <td class="cap-status">
+            <span class="badge complete" x-show="cap.ok">Ready</span>
+            <span class="badge failed" x-show="!cap.ok && !cap.optional">Missing</span>
+            <span class="badge incomplete" x-show="!cap.ok && cap.optional">Not installed</span>
+          </td>
+          <td class="cap-fix">
+            <template x-if="!cap.ok">
+              <div>
+                <div class="cap-missing" x-text="'Needs: ' + cap.needs.filter(n => !n.ok).map(n => n.name).join(', ')"></div>
+                <template x-if="cap.install">
+                  <div class="cmd"><code x-text="cap.install"></code><button class="btn-copy" @click="copy(cap.install, $event)">Copy</button></div>
+                </template>
+                <template x-for="n in cap.needs.filter(n => !n.ok && n.link)" :key="n.name">
+                  <div class="cap-missing"><span x-text="n.hint"></span> <a :href="n.link" target="_blank" rel="noopener">Install instructions</a></div>
+                </template>
+              </div>
+            </template>
+          </td>
+        </tr>
+      </template>
+    </tbody>
+  </table>
+  <h3 class="sub-title">Drives</h3>
+  <p class="panel-sub" x-show="!drives.length">No optical drives found.</p>
+  <ul class="drives">
+    <template x-for="d in drives" :key="d.device">
+      <li><code x-text="d.device"></code> <span x-text="d.model || 'unknown model'"></span>
+        <span class="badge complete" x-show="d.has_disc">disc inserted</span>
+        <span class="badge failed" x-show="!d.accessible">no access</span></li>
+    </template>
+  </ul>
+</section>
+
+<!-- settings -->
+<template x-for="section in sections()" :key="section">
+  <section class="panel">
+    <h2 class="panel-title" x-text="section"></h2>
+    <template x-for="f in fields.filter(f => f.section === section)" :key="f.key">
+      <div class="field">
+        <div class="field-head">
+          <label :for="'f-' + f.key" x-text="f.label"></label>
+          <span class="tag" x-show="f.restart" title="Takes effect after a restart">restart</span>
+          <span class="tag src" x-text="sourceLabel(f)"></span>
+          <button class="linkbtn" x-show="f.source === 'local'" @click="reset(f)" title="Go back to the value in settings.cfg">reset</button>
+        </div>
+        <template x-if="f.type === 'bool'">
+          <label class="switch"><input type="checkbox" :id="'f-' + f.key" :checked="values[f.key] === 'true'"
+            @change="values[f.key] = $event.target.checked ? 'true' : 'false'"><span x-text="values[f.key] === 'true' ? 'On' : 'Off'"></span></label>
+        </template>
+        <template x-if="f.type === 'select'">
+          <select :id="'f-' + f.key" x-model="values[f.key]">
+            <template x-for="o in f.options" :key="o"><option :value="o" x-text="o" :selected="values[f.key] === o"></option></template>
+          </select>
+        </template>
+        <template x-if="f.type === 'int'">
+          <input type="number" :id="'f-' + f.key" x-model="values[f.key]" :min="f.min" :max="f.max" :placeholder="f.default">
+        </template>
+        <template x-if="f.type === 'text' || f.type === 'path'">
+          <input type="text" :id="'f-' + f.key" x-model="values[f.key]" :placeholder="f.default" spellcheck="false">
+        </template>
+        <template x-if="f.type === 'secret'">
+          <div class="secret">
+            <input :type="shown[f.key] ? 'text' : 'password'" :id="'f-' + f.key" x-model="values[f.key]" autocomplete="off" spellcheck="false">
+            <button class="linkbtn" @click="shown[f.key] = !shown[f.key]" x-text="shown[f.key] ? 'hide' : 'show'"></button>
+          </div>
+        </template>
+        <div class="field-help" x-show="f.help" x-text="f.help"></div>
+      </div>
+    </template>
+  </section>
+</template>
+
+<!-- password -->
+<section class="panel" id="password">
+  <h2 class="panel-title">Admin password</h2>
+  <form class="pw-form" @submit.prevent="changePassword()">
+    <label for="pw-current">Current password</label>
+    <input id="pw-current" type="password" x-model="pw.current" autocomplete="current-password" required>
+    <label for="pw-new">New password</label>
+    <input id="pw-new" type="password" x-model="pw.new" autocomplete="new-password" required>
+    <label for="pw-confirm">Confirm new password</label>
+    <input id="pw-confirm" type="password" x-model="pw.confirm" autocomplete="new-password" required>
+    <p class="form-error" x-show="pw.error" x-text="pw.error"></p>
+    <p class="form-ok" x-show="pw.done">Password changed. Other sessions have been logged out.</p>
+    <button type="submit" class="btn-primary">Change password</button>
+  </form>
+</section>
+
+<p class="files-note" x-show="localFile">
+  Changes here are saved to <code x-text="localFile"></code> and override <code x-text="settingsFile"></code>.
+</p>
+
+<div class="savebar" x-show="dirtyKeys().length">
+  <span x-text="dirtyKeys().length + (dirtyKeys().length === 1 ? ' unsaved change' : ' unsaved changes')"></span>
+  <span class="form-error" x-show="saveError" x-text="saveError"></span>
+  <button class="navlink" @click="discard()">Discard</button>
+  <button class="btn-primary" @click="save()" :disabled="saving">Save</button>
+</div>
+</body>
+</html>

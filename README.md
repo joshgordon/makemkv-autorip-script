@@ -76,6 +76,18 @@ It shows active rips with per-title and overall progress bars, which title numbe
 apt install python3-fastapi uvicorn
 ```
 
+## Settings page
+**Settings** (top right of the dashboard) shows three things, then every setting:
+- **A setup checklist:** MakeMKV installed, license key set, output folder exists and is writable by the user the rips run as, drives found and accessible, audio tools present. Each problem comes with the command that fixes it. The dashboard shows a banner while anything on it would stop rips from working.
+- **What this host can rip:** DVDs and Blu-rays, audio CDs, cover art, data discs and cluster modes, each marked ready or missing, with the `apt install` line for whatever's missing.
+- **The drives found,** with their model names.
+
+The settings are grouped by kind of rip. Each one shows whether its value comes from `settings.cfg`, was set on this page, or is the default. Changes are saved to `state/settings.local.cfg` (`/var/lib/ultimaterip/settings.local.cfg` in the package), which overrides `settings.cfg`. **reset** removes an override.
+
+Most settings apply from the next disc. Ones read only at startup (license key, port, node name, cluster) are marked *restart*, and the page tells you when one needs it. The page edits the host you opened it on; in a cluster, open each host's own dashboard.
+
+Settings need a login, because they include the cluster token and Slack webhook. On a host with no password yet, opening Settings asks you to create one first.
+
 ## Login
 The dashboard has a single admin password. Until you set one, it works as it always has, with a banner saying anyone who can reach the page can eject drives. Click **Set a password** to create one.
 

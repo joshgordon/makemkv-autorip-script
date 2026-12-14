@@ -15,6 +15,12 @@ async function postJSON(url, body) {
   return { status: resp.status, ok: resp.ok && data.ok !== false, data };
 }
 
+// Only follow ?next= to a path on this site (no //evil.example).
+function nextPath() {
+  const n = new URLSearchParams(location.search).get('next') || '/';
+  return /^\/(?![\/\\])/.test(n) ? n : '/';
+}
+
 // Login page: log in, or create the first admin password ----------------------
 
 function loginPage() {
@@ -27,7 +33,7 @@ function loginPage() {
 
     async init() {
       this.auth = await loadAuth();
-      if (this.auth.password_set && this.auth.logged_in) location.href = '/';
+      if (this.auth.password_set && this.auth.logged_in) location.href = nextPath();
     },
 
     async submit() {
@@ -41,7 +47,7 @@ function loginPage() {
         ? await postJSON('/api/login', { password: this.password })
         : await postJSON('/api/password', { new: this.password });
       this.busy = false;
-      if (r.ok) { location.href = '/'; return; }
+      if (r.ok) { location.href = nextPath(); return; }
       this.error = (r.data && r.data.error) || 'Something went wrong.';
       this.password = this.confirm = '';
     },
@@ -62,9 +68,20 @@ function dashboard() {
     connStatus: 'Connecting...',
     auth: {},
 
+    setupProblems: 0,
+
     async init() {
       this.auth = await loadAuth();
       this.connect();
+      if (this.auth.can_act) this.checkSetup();
+    },
+
+    async checkSetup() {
+      try {
+        const d = await (await fetch('/api/setup')).json();
+        // the password has its own banner
+        this.setupProblems = d.checks.filter(c => !c.ok && c.level === 'error' && c.id !== 'password').length;
+      } catch (e) {}
     },
 
     async logout() {
@@ -147,5 +164,99 @@ function dashboard() {
       if (!d) return '';
       return this.fmtBytes(d.used) + ' used of ' + this.fmtBytes(d.total) + ' \u2014 ' + this.fmtBytes(d.free) + ' free (' + d.pct_used + '% used)';
     },
+  };
+}
+
+// Settings page ---------------------------------------------------------------
+
+function settingsPage() {
+  return {
+    node: '',
+    checks: [],
+    capabilities: [],
+    drives: [],
+    systemd: false,
+    fields: [],
+    values: {},
+    original: {},
+    shown: {},
+    localFile: '',
+    settingsFile: '',
+    restartKeys: [],
+    savedNote: '',
+    saveError: '',
+    loadError: '',
+    saving: false,
+    pw: { current: '', new: '', confirm: '', error: '', done: false },
+
+    async init() {
+      await Promise.all([this.loadSettings(), this.loadSetup()]);
+      window.addEventListener('beforeunload', e => { if (this.dirtyKeys().length) e.preventDefault(); });
+    },
+
+    async loadSetup() {
+      const resp = await fetch('/api/setup');
+      if (resp.status === 401) { location.href = '/login?next=/settings'; return; }
+      const d = await resp.json();
+      this.node = d.node; this.checks = d.checks; this.capabilities = d.capabilities;
+      this.drives = d.drives; this.systemd = d.systemd;
+    },
+
+    async loadSettings() {
+      const resp = await fetch('/api/settings');
+      if (resp.status === 401) { location.href = '/login?next=/settings'; return; }
+      if (!resp.ok) { this.loadError = 'Could not load settings.'; return; }
+      const d = await resp.json();
+      this.fields = d.fields;
+      this.localFile = d.local_file; this.settingsFile = d.settings_file;
+      const v = {};
+      for (const f of d.fields) v[f.key] = (f.value === '' && f.source === null) ? f.default : f.value;
+      // a value nobody has set shows its default but isn't "changed"
+      this.values = { ...v };
+      this.original = { ...v };
+    },
+
+    sections() { return [...new Set(this.fields.map(f => f.section))]; },
+    problems() { return this.checks.filter(c => !c.ok && c.level === 'error').length; },
+    sourceLabel(f) { return f.source === 'local' ? 'set here' : f.source === 'file' ? 'settings.cfg' : 'default'; },
+    dirtyKeys() { return Object.keys(this.values).filter(k => String(this.values[k] ?? '') !== String(this.original[k] ?? '')); },
+    discard() { this.values = { ...this.original }; this.saveError = ''; },
+    restartLabel() {
+      const labels = this.restartKeys.map(k => (this.fields.find(f => f.key === k) || {}).label || k);
+      const list = labels.length === 1 ? labels[0] : labels.slice(0, -1).join(', ') + ' and ' + labels.slice(-1);
+      return list + (labels.length === 1 ? ' only takes effect' : ' only take effect');
+    },
+
+    async save(changesOverride) {
+      this.saveError = ''; this.savedNote = '';
+      const changes = changesOverride || Object.fromEntries(this.dirtyKeys().map(k => [k, String(this.values[k] ?? '')]));
+      this.saving = true;
+      const r = await postJSON('/api/settings', { changes });
+      this.saving = false;
+      if (r.status === 401) { location.href = '/login?next=/settings'; return; }
+      if (!r.ok) { this.saveError = (r.data && r.data.error) || 'Could not save.'; return; }
+      this.restartKeys = r.data.restart || [];
+      this.savedNote = 'Saved. New rips use these settings.';
+      await Promise.all([this.loadSettings(), this.loadSetup()]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+
+    async reset(f) { await this.save({ [f.key]: null }); },
+
+    async changePassword() {
+      this.pw.error = ''; this.pw.done = false;
+      if (this.pw.new !== this.pw.confirm) { this.pw.error = "The new passwords don't match."; return; }
+      const r = await postJSON('/api/password', { current: this.pw.current, new: this.pw.new });
+      if (!r.ok) { this.pw.error = (r.data && r.data.error) || 'Could not change the password.'; return; }
+      this.pw = { current: '', new: '', confirm: '', error: '', done: true };
+    },
+
+    async copy(text, evt) {
+      try { await navigator.clipboard.writeText(text); evt.target.textContent = 'Copied'; }
+      catch (e) { evt.target.textContent = 'Select & copy'; }
+      setTimeout(() => { evt.target.textContent = 'Copy'; }, 1500);
+    },
+
+    async logout() { await fetch('/api/logout', { method: 'POST' }); location.href = '/'; },
   };
 }

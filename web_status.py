@@ -19,6 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 import auth
 import config
+import hostsetup
 from cluster import TOKEN_HEADER, Cluster, token_ok
 
 SCRIPT_DIR = Path(__file__).parent
@@ -289,6 +290,15 @@ async def login_page():
     return FileResponse(STATIC_DIR / "login.html")
 
 
+@app.get("/settings", include_in_schema=False)
+async def settings_page(request: Request):
+    # Settings include secrets (cluster token, Slack webhook), so they need a
+    # real login: with no password yet, /login creates one first.
+    if not auth.logged_in(request.session):
+        return RedirectResponse("/login?next=/settings", status_code=303)
+    return FileResponse(STATIC_DIR / "settings.html")
+
+
 # ---- auth API ---------------------------------------------------------------
 
 @app.get("/api/auth")
@@ -349,6 +359,47 @@ async def api_password(request: Request):
     request.session.clear()
     request.session["fp"] = auth.fingerprint()
     return {"ok": True}
+
+
+# ---- setup and settings -----------------------------------------------------
+
+@app.get("/api/setup")
+async def api_setup(request: Request):
+    """Onboarding checklist, installed tools and drives for this host."""
+    if not auth.can_act(request.session):
+        return _denied()
+    checks, caps, drives = await asyncio.to_thread(
+        lambda: (hostsetup.checks(), hostsetup.capabilities(), hostsetup.drives()))
+    return {"node": NODE_NAME, "checks": checks, "capabilities": caps, "drives": drives,
+            "systemd": hostsetup.running_under_systemd()}
+
+
+@app.get("/api/settings")
+async def api_settings(request: Request):
+    if not auth.logged_in(request.session):
+        return _denied()
+    return {"node": NODE_NAME, "fields": hostsetup.settings_view(),
+            "local_file": str(config.LOCAL_FILE), "settings_file": str(config.SETTINGS_FILE.resolve())}
+
+
+@app.post("/api/settings")
+async def api_settings_save(request: Request):
+    """Body: {"changes": {key: value, or null to go back to settings.cfg}}."""
+    if not auth.logged_in(request.session):
+        return _denied()
+    body = await request.json()
+    changes = body.get("changes") or {}
+    if not isinstance(changes, dict):
+        return JSONResponse({"ok": False, "error": "changes must be an object"}, status_code=400)
+    try:
+        clean = {k: hostsetup.validate(k, v) for k, v in changes.items()}
+        config.update(clean)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except OSError as e:
+        return JSONResponse({"ok": False, "error": f"couldn't save: {e}"}, status_code=500)
+    restart = [k for k in clean if hostsetup.FIELD_INDEX[k][6].get("restart")]
+    return {"ok": True, "restart": restart}
 
 
 # ---- status -----------------------------------------------------------------

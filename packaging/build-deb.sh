@@ -39,7 +39,7 @@ install -d "$STAGE$APPDIR"
 for f in wrapper.sh autorip.sh audiorip.sh datarip.sh detect_disc.sh web_status.py; do
 	install -m 0755 "$ROOT/$f" "$STAGE$APPDIR/$f"
 done
-for f in common.sh cluster.py config.py auth.py; do
+for f in common.sh cluster.py config.py auth.py hostsetup.py; do
 	install -m 0644 "$ROOT/$f" "$STAGE$APPDIR/$f"
 done
 # web UI: served as-is by web_status.py

@@ -12,10 +12,15 @@
 <header class="topbar">
   <h1><span class="dot"></span> UltimateRip Dashboard</h1>
   <nav class="topnav">
+    <a href="/settings" class="navlink" x-show="auth.can_act">Settings</a>
     <a href="/login" class="navlink" x-show="auth.password_set && !auth.logged_in">Log in</a>
     <button class="navlink" x-show="auth.logged_in" @click="logout()">Log out</button>
   </nav>
 </header>
+<div class="banner warn" x-show="setupProblems > 0">
+  Setup isn't finished on this host: <span x-text="setupProblems === 1 ? '1 problem' : setupProblems + ' problems'"></span> will stop rips from working.
+  <a href="/settings">Open settings</a>
+</div>
 <div class="banner warn" x-show="auth.password_set === false">
   No admin password is set, so anyone who can reach this page can eject drives.
   <a href="/login">Set a password</a>
