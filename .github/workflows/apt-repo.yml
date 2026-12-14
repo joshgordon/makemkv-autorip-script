@@ -1,20 +1,24 @@
 name: apt repository
 
-# Rebuilds the signed apt repository on GitHub Pages from the .deb attached to
-# every (non-draft) GitHub release. Runs after each successful tagged Release
-# run, or by hand from the Actions tab.
+# Rebuilds the website (landing page, dashboard demo) and the signed apt
+# repository on GitHub Pages from the .deb attached to every (non-draft)
+# GitHub release. Runs after each successful tagged Release run, when the
+# website or dashboard changes on master, or by hand from the Actions tab.
 #
 # It runs from the default branch rather than the tag on purpose: the
 # github-pages environment only allows deployments from the default branch.
 #
 # One-time setup (see README, "Debian package"):
-#   - Settings > Pages > Source: GitHub Actions
+#   - Settings > Pages > Source: GitHub Actions, custom domain ultimaterip.jmg.dev
 #   - secret APT_SIGNING_KEY: ASCII-armored private signing key
 #   - optional secret APT_SIGNING_PASSPHRASE
 on:
   workflow_run:
     workflows: [Release]
     types: [completed]
+  push:
+    branches: [master]
+    paths: ['site/**', 'static/**', 'packaging/build-site.py', 'packaging/make-apt-repo.sh']
   workflow_dispatch:
 
 permissions:
@@ -29,7 +33,7 @@ concurrency:
 jobs:
   publish:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' || github.event_name == 'push' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     environment:
@@ -38,10 +42,28 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Site and dashboard changes on master publish too, but only once the
+      # one-time setup is done: before the first release (or without the
+      # signing key) there's no repository to publish, so skip quietly.
+      - id: ready
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.APT_SIGNING_KEY != '' }}
+        run: |
+          releases=$(gh release list --exclude-drafts --limit 1 --json tagName --jq length)
+          if [ "${{ github.event_name }}" = push ] && { [ "$releases" = 0 ] || [ "$HAS_KEY" != true ]; }; then
+            echo "::notice::Not publishing yet: needs a first release and the APT_SIGNING_KEY secret (see README)."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - id: pages
+        if: steps.ready.outputs.go == 'true'
         uses: actions/configure-pages@v6
 
       - name: Download every released .deb
+        if: steps.ready.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -52,6 +74,7 @@ jobs:
           ls -l debs
 
       - name: Import signing key
+        if: steps.ready.outputs.go == 'true'
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
@@ -63,15 +86,18 @@ jobs:
           echo "KEYID=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/{print $10; exit}')" >> "$GITHUB_ENV"
 
       - name: Build signed repository
+        if: steps.ready.outputs.go == 'true'
         env:
           GPG_PASSPHRASE: ${{ secrets.APT_SIGNING_PASSPHRASE }}
         run: |
           command -v apt-ftparchive >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils; }
-          packaging/make-apt-repo.sh debs site "$KEYID" "${{ steps.pages.outputs.base_url }}"
+          packaging/make-apt-repo.sh debs _site "$KEYID" "${{ steps.pages.outputs.base_url }}"
 
       - uses: actions/upload-pages-artifact@v5
+        if: steps.ready.outputs.go == 'true'
         with:
-          path: site
+          path: _site
 
       - id: deploy
+        if: steps.ready.outputs.go == 'true'
         uses: actions/deploy-pages@v5
