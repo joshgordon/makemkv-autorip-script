@@ -9,7 +9,17 @@
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
 <body x-data="dashboard()" x-cloak>
-<h1><span class="dot"></span> UltimateRip Dashboard</h1>
+<header class="topbar">
+  <h1><span class="dot"></span> UltimateRip Dashboard</h1>
+  <nav class="topnav">
+    <a href="/login" class="navlink" x-show="auth.password_set && !auth.logged_in">Log in</a>
+    <button class="navlink" x-show="auth.logged_in" @click="logout()">Log out</button>
+  </nav>
+</header>
+<div class="banner warn" x-show="auth.password_set === false">
+  No admin password is set, so anyone who can reach this page can eject drives.
+  <a href="/login">Set a password</a>
+</div>
 
 <div class="nodes" x-show="multi()">
   <template x-for="n in nodes" :key="n.name">
@@ -38,7 +48,7 @@
     <div class="card" :class="{ stale: r.stale }">
       <div class="card-header">
         <div class="card-title" x-text="r.title || 'Unknown'"></div>
-        <button class="btn-eject" x-show="r.drive && !r.stale" @click="pendingEject = { node: r.node, drive: r.drive }">Eject</button>
+        <button class="btn-eject" x-show="r.drive && !r.stale && auth.can_act" @click="pendingEject = { node: r.node, drive: r.drive }">Eject</button>
       </div>
       <div class="card-drive"><span class="node-name" x-show="multi()" x-text="r.node + ' \u00b7 '"></span><span x-text="(r.drive || '') + (r.subtitle ? ' \u00b7 ' + r.subtitle : '')"></span></div>
       <div class="stale-note" x-show="r.stale">Host offline &mdash; last known state</div>

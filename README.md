@@ -76,6 +76,20 @@ It shows active rips with per-title and overall progress bars, which title numbe
 apt install python3-fastapi uvicorn
 ```
 
+## Login
+The dashboard has a single admin password. Until you set one, it works as it always has, with a banner saying anyone who can reach the page can eject drives. Click **Set a password** to create one.
+
+Once a password is set:
+- **Ejecting** a drive (and, later, changing settings) needs a login. Sessions last 30 days, and changing the password logs out every other session.
+- **Watching** the dashboard stays open to anyone. Set `webpublic=false` to require a login for that too.
+- **Guessing:** after 10 wrong passwords from one address, logins from it are refused for 5 minutes.
+
+The password hash and the key that signs login cookies are stored in `state/settings.local.cfg` (`/var/lib/ultimaterip/settings.local.cfg` in the Debian package), which only the service user can read.
+
+**Forgot the password?** Delete the `webpasswordhash=` line from that file, restart the dashboard, and set a new one.
+
+With cluster mode, a dashboard that forwards an eject to another host authenticates with `clustertoken`, so set the same token on every host that has a password.
+
 ## Multiple ripping stations (cluster mode)
 If you have more than one ripping machine, their dashboards can be combined so any of them shows every drive on every host. This is off by default (`cluster=off`): a single machine works exactly as before and doesn't need any extra packages.
 

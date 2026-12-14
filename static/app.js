@@ -1,3 +1,55 @@
+// Shared helpers ------------------------------------------------------------
+
+async function loadAuth() {
+  try { return await (await fetch('/api/auth')).json(); } catch (e) { return {}; }
+}
+
+async function postJSON(url, body) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {})
+  });
+  let data = {};
+  try { data = await resp.json(); } catch (e) {}
+  return { status: resp.status, ok: resp.ok && data.ok !== false, data };
+}
+
+// Login page: log in, or create the first admin password ----------------------
+
+function loginPage() {
+  return {
+    auth: {},
+    password: '',
+    confirm: '',
+    error: '',
+    busy: false,
+
+    async init() {
+      this.auth = await loadAuth();
+      if (this.auth.password_set && this.auth.logged_in) location.href = '/';
+    },
+
+    async submit() {
+      this.error = '';
+      if (!this.auth.password_set && this.password !== this.confirm) {
+        this.error = "The passwords don't match.";
+        return;
+      }
+      this.busy = true;
+      const r = this.auth.password_set
+        ? await postJSON('/api/login', { password: this.password })
+        : await postJSON('/api/password', { new: this.password });
+      this.busy = false;
+      if (r.ok) { location.href = '/'; return; }
+      this.error = (r.data && r.data.error) || 'Something went wrong.';
+      this.password = this.confirm = '';
+    },
+  };
+}
+
+// Dashboard -------------------------------------------------------------------
+
 function dashboard() {
   return {
     active: [],
@@ -8,8 +60,17 @@ function dashboard() {
     pendingEject: null,
     lastUpdated: '',
     connStatus: 'Connecting...',
+    auth: {},
 
-    init() { this.connect(); },
+    async init() {
+      this.auth = await loadAuth();
+      this.connect();
+    },
+
+    async logout() {
+      await fetch('/api/logout', { method: 'POST' });
+      location.reload();
+    },
 
     connect() {
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -26,7 +87,12 @@ function dashboard() {
           this.lastUpdated = 'Updated: ' + new Date().toLocaleTimeString();
         } catch(e) {}
       };
-      ws.onclose = () => {
+      ws.onclose = async () => {
+        // A refused connection looks like any other drop: check whether we
+        // were logged out (or the password changed) before retrying.
+        const a = await loadAuth();
+        if (a.can_view === false) { location.href = '/login'; return; }
+        if (a.can_view) this.auth = a;
         this.connStatus = 'Disconnected \u2014 reconnecting...';
         setTimeout(() => this.connect(), 3000);
       };
@@ -44,6 +110,7 @@ function dashboard() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ drive, node })
         });
+        if (resp.status === 401) { location.href = '/login'; return; }
         const data = await resp.json();
         if (!data.ok) console.error('Eject failed:', data.error);
       } catch(e) { console.error('Eject request failed:', e); }
