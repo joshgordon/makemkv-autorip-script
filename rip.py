@@ -12,7 +12,6 @@ from common import log
 async def rip_disc(drive):
     """Returns the result: complete, incomplete, failed or skipped."""
     disc_type = await detect.detect(drive)
-    log.info("%s: disc type: %s", drive, disc_type)
     if disc_type == "audio":
         if not common.flag("audiorip", True):
             # MakeMKV can't read audio CDs, so don't hand it over: just eject.
