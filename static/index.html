@@ -81,8 +81,18 @@
                   x-text="d.state === 'tray-open' ? 'Close' : 'Eject'"
                   :title="d.state === 'tray-open' ? 'Close the tray' : 'Open the tray'"></button>
               </div>
-              <div class="card-drive" x-text="[d.name ? shortDev(d.device) : null, d.model].filter(Boolean).join(' \u00b7 ') || '\u00a0'"></div>
-              <div class="drive-state"><span class="sdot"></span><span x-text="stateLabel(d)"></span></div>
+              <div class="drive-body">
+                <div class="drive-text">
+                  <div class="card-drive" x-text="[d.name ? shortDev(d.device) : null, d.model].filter(Boolean).join(' \u00b7 ') || '\u00a0'"></div>
+                  <div class="drive-state"><span class="sdot"></span><span x-text="stateLabel(d)"></span></div>
+                </div>
+                <!-- a little drive: the disc drops into the slot, spins while
+                     reading or ripping, and pops up when ejected -->
+                <div class="bay" :class="'bay-' + d.state" aria-hidden="true">
+                  <div class="bay-disc"><img src="/static/logo-disc.svg" alt=""></div>
+                  <div class="bay-unit"><span class="bay-led"></span></div>
+                </div>
+              </div>
               <template x-if="d.state === 'ripping'">
                 <div class="progress-bar-bg slim"><div class="progress-bar-fill overall" :style="'width:' + clamp(d.pct) + '%'"></div></div>
               </template>
