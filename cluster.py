@@ -241,6 +241,7 @@ def merge(self_name, local, store, clustered):
     nodes = [{"name": self_name, "online": True, "self": True, "age": 0}]
     active = list(local.get("active", []))
     history = list(local.get("history", []))
+    drives = [dict(d, node=self_name) for d in local.get("drives", [])]
     disks = {}
 
     def add_disk(disk, node):
@@ -267,6 +268,7 @@ def merge(self_name, local, store, clustered):
                     item["stale"] = True
                 active.append(item)
             history.extend(dict(h, node=name) for h in st.get("history", []))
+            drives.extend(dict(d, node=name, stale=not online) for d in st.get("drives", []))
             add_disk(st.get("disk"), name)
 
     active.sort(key=lambda a: (a.get("node") != self_name, a.get("node") or "", a.get("drive") or ""))
@@ -281,6 +283,7 @@ def merge(self_name, local, store, clustered):
         "history": history,
         "disk": local.get("disk"),
         "disks": list(disks.values()),
+        "drives": drives,  # this host first, each host's in its saved order
     }
 
 
@@ -354,20 +357,21 @@ class Cluster:
             for name in self.store.prune():
                 log.info("forgot node %r (no updates for %ss)", name, FORGET_AFTER)
 
-    # ---- eject routing ------------------------------------------------------
+    # ---- routing drive actions to the host that owns the drive -------------
 
-    async def forward_eject(self, node, drive):
-        """POST an eject to the host that owns the drive. Returns (ok, error)."""
+    async def forward(self, node, path, payload):
+        """POST a drive action (eject, layout) to the host that owns the drive.
+        Returns (ok, error)."""
         base = self.store.web_url(node) if self.store else None
         if not base:
             return False, f"unknown node {node!r}"
-        body = json.dumps({"drive": drive, "node": node}).encode()
+        body = json.dumps(payload).encode()
         headers = {"Content-Type": "application/json"}
         if self.token:
             headers[TOKEN_HEADER] = self.token
         try:
             status, raw = await asyncio.to_thread(
-                http_request, "POST", base + "/api/eject", body, headers,
+                http_request, "POST", base + path, body, headers,
                 pin=self.store.pin(node), verify=self.tls_verify)
         except ssl.SSLError as e:
             return False, (f"{node}'s certificate wasn't trusted ({e.reason or e}). For self-signed "
@@ -375,7 +379,7 @@ class Cluster:
         except Exception as e:  # unreachable host, timeout
             return False, f"could not reach {node}: {e}"
         if status == 401:
-            return False, f"{node} requires a login for ejects; set the same clustertoken on both hosts"
+            return False, f"{node} requires a login for this; set the same clustertoken on both hosts"
         try:
             res = json.loads(raw or b"{}")
         except ValueError:

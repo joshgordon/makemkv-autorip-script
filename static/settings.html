@@ -120,9 +120,20 @@
           <input type="text" :id="'f-' + f.key" x-model="values[f.key]" :placeholder="f.default" spellcheck="false">
         </template>
         <template x-if="f.type === 'secret'">
-          <div class="secret">
-            <input :type="shown[f.key] ? 'text' : 'password'" :id="'f-' + f.key" x-model="values[f.key]" autocomplete="off" spellcheck="false">
-            <button class="linkbtn" @click="shown[f.key] = !shown[f.key]" x-text="shown[f.key] ? 'hide' : 'show'"></button>
+          <div>
+            <div class="secret">
+              <input :type="shown[f.key] ? 'text' : 'password'" :id="'f-' + f.key" x-model="values[f.key]"
+                :placeholder="f.is_set ? 'Saved \u2014 type a new value to replace it' : 'Not set'"
+                autocomplete="new-password" spellcheck="false">
+              <button class="linkbtn" x-show="values[f.key]" @click="shown[f.key] = !shown[f.key]"
+                x-text="shown[f.key] ? 'hide' : 'show'" title="Show what you've typed"></button>
+              <button class="linkbtn" x-show="f.is_set && !values[f.key]" @click="clearSecret(f)">clear</button>
+            </div>
+            <div class="secret-state">
+              <span class="badge complete" x-show="f.is_set">Saved</span>
+              <span class="badge incomplete" x-show="!f.is_set">Not set</span>
+              <span class="field-help">Saved values are never shown, even to you. To change one, type the new value.</span>
+            </div>
           </div>
         </template>
         <div class="field-help" x-show="f.help" x-text="f.help"></div>

@@ -3,5 +3,5 @@
 import os
 import sys
 with open(os.path.join(os.environ["ULTIMATERIP_ROOT"], "eject.log"), "a") as f:
-    f.write(sys.argv[-1] + "\n")
+    f.write(" ".join(sys.argv[1:]) + "\n")
 sys.exit(int(os.environ.get("FAKE_EJECT_EXIT", "0")))

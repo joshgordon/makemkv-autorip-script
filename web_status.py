@@ -21,6 +21,7 @@ from starlette.middleware.sessions import SessionMiddleware
 import auth
 import common
 import config
+import driveinfo
 import hostsetup
 import tlsutil
 from cluster import TOKEN_HEADER, Cluster, token_ok
@@ -134,13 +135,22 @@ except RuntimeError as e:
     raise SystemExit(1) from None
 
 
+def _drive_list(active):
+    try:
+        return driveinfo.snapshot(active)
+    except Exception:
+        logging.getLogger("ultimaterip").exception("couldn't list the drives")
+        return []
+
+
 def get_status_data():
-    """Snapshot of the rips on this host only."""
+    """Snapshot of the rips and drives on this host only."""
     active = []
     history = []
 
     if not LOGS_DIR.exists():
-        return {"node": NODE_NAME, "active": active, "history": history, "disk": get_disk_usage()}
+        return {"node": NODE_NAME, "active": active, "history": history, "disk": get_disk_usage(),
+                "drives": _drive_list(active)}
 
     for f in LOGS_DIR.glob("status_*.json"):
         try:
@@ -206,16 +216,27 @@ def get_status_data():
         except Exception:
             item["duration_seconds"] = None
 
-    return {"node": NODE_NAME, "active": active, "history": history, "disk": get_disk_usage()}
+    return {"node": NODE_NAME, "active": active, "history": history, "disk": get_disk_usage(),
+                "drives": _drive_list(active)}
 
 
 # Latest local snapshot, refreshed once a second and shared by the dashboard
 # broadcast and the cluster (so the logs are read once per tick, not per peer).
-_local = {"node": NODE_NAME, "active": [], "history": [], "disk": None}
+_local = {"node": NODE_NAME, "active": [], "history": [], "disk": None, "drives": []}
+
+
+_generation = 0  # bumped by refresh_local(), so a slower tick can't overwrite it
 
 
 def local_state():
     return _local
+
+
+def refresh_local():
+    """Rebuild the snapshot now (after a change the dashboard should show at once)."""
+    global _local, _generation
+    _generation += 1
+    _local = get_status_data()
 
 
 cluster = Cluster(read_setting, NODE_NAME, read_webport(), local_state, tls=TLS)
@@ -236,7 +257,10 @@ async def _send_all(sockets, data):
 async def broadcaster():
     global _local
     while True:
-        _local = await asyncio.to_thread(get_status_data)
+        gen = _generation
+        snap = await asyncio.to_thread(get_status_data)
+        if gen == _generation:  # else refresh_local() ran meanwhile and is newer
+            _local = snap
         if connected:
             await _send_all(connected, dashboard_data())
         if node_watchers:
@@ -497,25 +521,60 @@ async def ws_node(websocket: WebSocket):
         node_watchers.discard(websocket)
 
 
+async def _forward(node, path, body):
+    """Hand a request for another host's drives to that host's dashboard."""
+    if not cluster.enabled:
+        return JSONResponse({"ok": False, "error": f"unknown node {node!r}"}, status_code=404)
+    ok, err = await cluster.forward(node, path, body)
+    return JSONResponse({"ok": ok, "error": err}, status_code=200 if ok else 502)
+
+
 @app.post("/api/eject")
 async def api_eject(request: Request):
+    """Body: {"drive": "/dev/sr0", "node": optional, "action": "eject" (default) or "close"}.
+    Works with or without a disc in the drive."""
     if not (auth.can_act(request.session) or _peer_authorized(request)):
         return _denied()
     body = await request.json()
     drive = body.get("drive", "")
     node = body.get("node") or NODE_NAME
+    action = body.get("action") or "eject"
     # Only allow /dev/sr*, /dev/dvd*, /dev/cdrom* to prevent injection
     if not re.fullmatch(r"/dev/(sr\d+|dvd\w*|cdrom\w*)", drive):
         return JSONResponse({"ok": False, "error": "Invalid drive path"}, status_code=400)
+    if action not in ("eject", "close"):
+        return JSONResponse({"ok": False, "error": "action must be eject or close"}, status_code=400)
     if node != NODE_NAME:
-        # The drive is on another host: hand the request to that host's dashboard.
-        if not cluster.enabled:
-            return JSONResponse({"ok": False, "error": f"unknown node {node!r}"}, status_code=404)
-        ok, err = await cluster.forward_eject(node, drive)
-        return JSONResponse({"ok": ok, "error": err}, status_code=200 if ok else 502)
+        return await _forward(node, "/api/eject", {"drive": drive, "node": node, "action": action})
+    if action == "close":
+        if await common.close_tray(drive):
+            return JSONResponse({"ok": True})
+        return JSONResponse({"ok": False, "error": "this drive can't close its tray (slot-loading?)"},
+                            status_code=500)
     if await common.eject(drive):
         return JSONResponse({"ok": True})
     return JSONResponse({"ok": False, "error": "eject failed"}, status_code=500)
+
+
+@app.post("/api/drives/layout")
+async def api_drive_layout(request: Request):
+    """Names and order for one host's drives.
+    Body: {"node": optional, "order": [drive ids], "names": {drive id: name}}."""
+    if not (auth.can_act(request.session) or _peer_authorized(request)):
+        return _denied()
+    body = await request.json()
+    node = body.get("node") or NODE_NAME
+    order, names = body.get("order") or [], body.get("names") or {}
+    if node != NODE_NAME:
+        return await _forward(node, "/api/drives/layout", {"node": node, "order": order, "names": names})
+    try:
+        await asyncio.to_thread(driveinfo.save_layout, order, names)
+    except ValueError as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except OSError as e:
+        return JSONResponse({"ok": False, "error": f"couldn't save: {e}"}, status_code=500)
+    await asyncio.to_thread(refresh_local)  # show it now, not on the next tick
+    return {"ok": True}
 
 
 def serve():

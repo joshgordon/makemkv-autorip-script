@@ -218,6 +218,14 @@ async def eject(drive):
     return rc == 0
 
 
+async def close_tray(drive):
+    """Pull the tray back in. Slot-loading and most laptop drives can't."""
+    rc = await run("eject", "-t", drive)
+    if rc != 0:
+        log.warning("%s: closing the tray failed (exit code %s)", drive, rc)
+    return rc == 0
+
+
 def human(n):
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or unit == "TB":

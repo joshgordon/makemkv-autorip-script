@@ -47,8 +47,9 @@ def test_token_ok():
     assert not cluster.token_ok("s3cret", None)
 
 
-def local(node, active=(), history=(), disk=None):
-    return {"node": node, "active": list(active), "history": list(history), "disk": disk}
+def local(node, active=(), history=(), disk=None, drives=()):
+    return {"node": node, "active": list(active), "history": list(history), "disk": disk,
+            "drives": list(drives)}
 
 
 def test_merge_single_host_keeps_old_keys():
@@ -126,3 +127,14 @@ def test_http_request_pins_the_certificate(settings):
         assert cluster.http_request("GET", url, verify=False)[0] == 200
     finally:
         server.shutdown()
+
+
+def test_merge_lists_every_hosts_drives():
+    store = cluster.PeerStore("a")
+    store.update(local("b", drives=[{"device": "/dev/sr0", "id": "serial:B"}]))
+    out = cluster.merge("a", local("a", drives=[{"device": "/dev/sr0", "id": "serial:A"}]), store, True)
+    assert [(d["node"], d["id"], d.get("stale")) for d in out["drives"]] == [
+        ("a", "serial:A", None), ("b", "serial:B", False)]
+    store.nodes["b"]["seen"] -= cluster.STALE_AFTER + 1
+    out = cluster.merge("a", local("a"), store, True)
+    assert out["drives"] == [{"device": "/dev/sr0", "id": "serial:B", "node": "b", "stale": True}]

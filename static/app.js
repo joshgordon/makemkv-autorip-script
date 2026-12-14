@@ -63,6 +63,9 @@ function dashboard() {
     disk: null,
     disks: [],
     nodes: [],
+    drives: [],
+    arranging: null,   // {node: [drive copies]} while names/order are being edited
+    arrangeError: '',
     pendingEject: null,
     lastUpdated: '',
     connStatus: 'Connecting...',
@@ -101,6 +104,7 @@ function dashboard() {
           this.disk = d.disk || null;
           this.disks = d.disks || (d.disk ? [d.disk] : []);
           this.nodes = d.nodes || [];
+          this.drives = d.drives || [];
           this.lastUpdated = 'Updated: ' + new Date().toLocaleTimeString();
         } catch(e) {}
       };
@@ -118,19 +122,80 @@ function dashboard() {
 
     multi() { return this.nodes.length > 1; },
 
-    async doEject() {
-      const { node, drive } = this.pendingEject;
-      this.pendingEject = null;
-      try {
-        const resp = await fetch('/api/eject', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ drive, node })
+    // ---- drives panel ----
+
+    shortDev(dev) { return (dev || '').replace(/^\/dev\//, ''); },
+
+    driveLabel(node, dev) {
+      const d = this.drives.find(x => x.device === dev && (!node || x.node === node));
+      return d && d.name ? d.name + ' (' + this.shortDev(dev) + ')' : (dev || '');
+    },
+
+    stateLabel(d) {
+      if (d.state === 'ripping') return 'Ripping ' + (d.title || '') + (d.pct != null ? ' \u00b7 ' + d.pct.toFixed(0) + '%' : '');
+      return {
+        'disc-ok': 'Disc inserted', 'not-ready': 'Reading disc\u2026', 'tray-open': 'Tray open',
+        'no-disc': 'Empty', 'gone': 'Unplugged',
+      }[d.state] || 'Not responding';
+    },
+
+    // Drives grouped by host, this host first; each host's already in its saved order.
+    driveGroups() {
+      if (this.arranging) {
+        return Object.entries(this.arranging).map(([node, drives]) => ({ node, drives, stale: drives.some(d => d.stale) }));
+      }
+      const groups = [];
+      for (const d of this.drives) {
+        let g = groups.find(x => x.node === d.node);
+        if (!g) { g = { node: d.node, drives: [], stale: false }; groups.push(g); }
+        g.drives.push(d);
+        g.stale = g.stale || !!d.stale;
+      }
+      return groups;
+    },
+
+    startArrange() {
+      const a = {};
+      for (const g of this.driveGroups()) a[g.node] = g.drives.map(d => ({ ...d, name: d.name || '' }));
+      this.arrangeError = '';
+      this.arranging = a;
+    },
+
+    move(g, i, step) {
+      const list = this.arranging[g.node];
+      const [d] = list.splice(i, 1);
+      list.splice(i + step, 0, d);
+    },
+
+    async saveArrange() {
+      this.arrangeError = '';
+      for (const [node, drives] of Object.entries(this.arranging)) {
+        if (drives.every(d => d.stale)) continue;  // offline host: can't save there
+        const r = await postJSON('/api/drives/layout', {
+          node,
+          order: drives.map(d => d.id),
+          names: Object.fromEntries(drives.map(d => [d.id, d.name || ''])),
         });
-        if (resp.status === 401) { location.href = '/login'; return; }
-        const data = await resp.json();
-        if (!data.ok) console.error('Eject failed:', data.error);
-      } catch(e) { console.error('Eject request failed:', e); }
+        if (r.status === 401) { location.href = '/login'; return; }
+        if (!r.ok) { this.arrangeError = node + ': ' + ((r.data && r.data.error) || 'could not save'); return; }
+      }
+      this.arranging = null;
+    },
+
+    // Eject (or close an open tray). Only a drive that's ripping asks first.
+    trayAction(d, ejectOnly) {
+      const target = { node: d.node, drive: d.device };
+      if (!ejectOnly && d.state === 'tray-open') return this.sendTray(target, 'close');
+      if (d.state === 'ripping') { this.pendingEject = target; return; }
+      this.sendTray(target, 'eject');
+    },
+
+    async sendTray({ node, drive }, action) {
+      try {
+        const r = await postJSON('/api/eject', { drive, node, action });
+        if (r.status === 401) { location.href = '/login'; return; }
+        if (!r.ok) alert((action === 'close' ? 'Close' : 'Eject') + ' failed: ' + ((r.data && r.data.error) || 'unknown error'));
+      } catch (e) { console.error('Eject request failed:', e); }
     },
 
     fmtBytes(b) {
@@ -210,7 +275,11 @@ function settingsPage() {
       this.fields = d.fields;
       this.localFile = d.local_file; this.settingsFile = d.settings_file;
       const v = {};
-      for (const f of d.fields) v[f.key] = (f.value === '' && f.source === null) ? f.default : f.value;
+      for (const f of d.fields) {
+        // secrets come back empty: typing in the box replaces the saved value
+        v[f.key] = f.type === 'secret' ? '' : (f.value === '' && f.source === null) ? f.default : f.value;
+      }
+      this.shown = {};
       // a value nobody has set shows its default but isn't "changed"
       this.values = { ...v };
       this.original = { ...v };
@@ -242,6 +311,12 @@ function settingsPage() {
     },
 
     async reset(f) { await this.save({ [f.key]: null }); },
+
+    async clearSecret(f) {
+      if (!confirm('Remove the saved ' + f.label + '?')) return;
+      // "" in settings.local.cfg also overrides a value from settings.cfg
+      await this.save({ [f.key]: '' });
+    },
 
     async changePassword() {
       this.pw.error = ''; this.pw.done = false;

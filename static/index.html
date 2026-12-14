@@ -46,6 +46,65 @@
   </div>
 </template>
 
+<div class="section-head">
+  <h2>Drives</h2>
+  <div class="section-actions" x-show="auth.can_act && drives.length">
+    <button class="navlink" x-show="!arranging" @click="startArrange()">Arrange</button>
+    <template x-if="arranging">
+      <span>
+        <span class="form-error" x-show="arrangeError" x-text="arrangeError"></span>
+        <button class="navlink" @click="arranging = null; arrangeError = ''">Cancel</button>
+        <button class="btn-primary btn-small" @click="saveArrange()">Save</button>
+      </span>
+    </template>
+  </div>
+</div>
+<p class="panel-sub arrange-help" x-show="arranging">
+  Name each drive and put them in the order they sit on your shelf. Names follow the drive itself
+  (by serial number), so they stay right even when sr0 and sr1 swap.
+</p>
+<div x-show="drives.length === 0" class="no-active">No optical drives found.</div>
+<template x-for="g in driveGroups()" :key="g.node">
+  <div class="drive-group">
+    <div class="drive-group-name" x-show="multi()">
+      <span x-text="g.node"></span><span class="stale-note" x-show="g.stale"> &middot; offline</span>
+    </div>
+    <div class="drive-grid">
+      <template x-for="(d, i) in g.drives" :key="g.node + '|' + d.id">
+        <div class="drive-tile" :class="'st-' + d.state + (d.stale ? ' stale' : '')">
+          <template x-if="!arranging">
+            <div>
+              <div class="card-header">
+                <div class="drive-name" x-text="d.name || shortDev(d.device)"></div>
+                <button class="btn-eject" x-show="auth.can_act && !d.stale" @click="trayAction(d)"
+                  x-text="d.state === 'tray-open' ? 'Close' : 'Eject'"
+                  :title="d.state === 'tray-open' ? 'Close the tray' : 'Open the tray'"></button>
+              </div>
+              <div class="card-drive" x-text="[d.name ? shortDev(d.device) : null, d.model].filter(Boolean).join(' \u00b7 ') || '\u00a0'"></div>
+              <div class="drive-state"><span class="sdot"></span><span x-text="stateLabel(d)"></span></div>
+              <template x-if="d.state === 'ripping'">
+                <div class="progress-bar-bg slim"><div class="progress-bar-fill overall" :style="'width:' + clamp(d.pct) + '%'"></div></div>
+              </template>
+            </div>
+          </template>
+          <template x-if="arranging">
+            <div>
+              <input type="text" class="drive-name-input" x-model="d.name" :placeholder="shortDev(d.device)" maxlength="40"
+                :aria-label="'Name for ' + d.device">
+              <div class="card-drive" x-text="[d.device, d.model].filter(Boolean).join(' \u00b7 ')"></div>
+              <div class="move-btns">
+                <button class="navlink" :disabled="i === 0" @click="move(g, i, -1)" title="Move earlier">&larr;</button>
+                <button class="navlink" :disabled="i === g.drives.length - 1" @click="move(g, i, 1)" title="Move later">&rarr;</button>
+                <button class="linkbtn" x-show="!d.stale" @click="trayAction(d, true)" title="Open the tray to see which drive this is">eject to find it</button>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </div>
+</template>
+
 <h2>Active Rips</h2>
 <div x-show="active.length === 0" class="no-active">No active rips.</div>
 <div class="cards" x-show="active.length > 0">
@@ -55,7 +114,7 @@
         <div class="card-title" x-text="r.title || 'Unknown'"></div>
         <button class="btn-eject" x-show="r.drive && !r.stale && auth.can_act" @click="pendingEject = { node: r.node, drive: r.drive }">Eject</button>
       </div>
-      <div class="card-drive"><span class="node-name" x-show="multi()" x-text="r.node + ' \u00b7 '"></span><span x-text="(r.drive || '') + (r.subtitle ? ' \u00b7 ' + r.subtitle : '')"></span></div>
+      <div class="card-drive"><span class="node-name" x-show="multi()" x-text="r.node + ' \u00b7 '"></span><span x-text="driveLabel(r.node, r.drive) + (r.subtitle ? ' \u00b7 ' + r.subtitle : '')"></span></div>
       <div class="stale-note" x-show="r.stale">Host offline &mdash; last known state</div>
       <div class="title-counter" x-show="r.title_current != null" x-text="titleCounter(r)"></div>
       <template x-if="r.kind !== 'data'">
@@ -107,10 +166,10 @@
 <div class="modal-overlay" :class="{ active: pendingEject }" @click.self="pendingEject = null">
   <div class="modal">
     <h3>Eject Drive?</h3>
-    <p>Are you sure you want to eject <span class="modal-drive" x-text="pendingEject ? pendingEject.drive : ''"></span><template x-if="pendingEject && multi()"><span> on <span class="modal-drive" x-text="pendingEject.node"></span></span></template>?</p>
+    <p>A rip is in progress. Are you sure you want to eject <span class="modal-drive" x-text="pendingEject ? driveLabel(pendingEject.node, pendingEject.drive) : ''"></span><template x-if="pendingEject && multi()"><span> on <span class="modal-drive" x-text="pendingEject.node"></span></span></template>?</p>
     <div class="modal-actions">
       <button class="btn-cancel" @click="pendingEject = null">Cancel</button>
-      <button class="btn-confirm-eject" @click="doEject()">Eject</button>
+      <button class="btn-confirm-eject" @click="const t = pendingEject; pendingEject = null; sendTray(t, 'eject')">Eject</button>
     </div>
   </div>
 </div>

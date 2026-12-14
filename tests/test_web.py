@@ -27,7 +27,7 @@ def login(client, password="correct horse"):  # noqa: S107 - test password
 def write_status(name, **fields):
     (ROOT / "logs" / f"status_{name}.json").write_text(json.dumps(fields))
     # the dashboard rebuilds its snapshot once a second; don't wait for it
-    web_status._local = web_status.get_status_data()
+    web_status.refresh_local()
 
 
 def test_pages_and_static_files(client):
@@ -64,7 +64,13 @@ def test_video_progress_comes_from_makemkvs_progress_file(client):
 def test_websocket_pushes_status(client):
     write_status("sr0", kind="audio", drive="/dev/sr0", title="Live", status="ripping")
     with client.websocket_connect("/ws") as ws:
-        assert ws.receive_json()["active"][0]["title"] == "Live"
+        # the first message can be a snapshot taken just before the file was
+        # written; the next push (a second later) has it
+        for _ in range(3):
+            active = ws.receive_json()["active"]
+            if active:
+                break
+        assert active[0]["title"] == "Live"
 
 
 def test_no_password_keeps_everything_open(client):
@@ -181,3 +187,82 @@ def test_startup_runs_background_jobs():
     finally:
         web_status.background.remove(job)
     assert started == [True]
+
+
+def test_secrets_are_never_sent_to_the_browser(client, settings):
+    settings(license="T-SECRETLICENSEKEY", slackwebhook="https://hooks.slack.com/services/SECRET",
+             clustertoken="tokentokentoken")
+    login(client)
+    r = client.get("/api/settings")
+    for secret in ("T-SECRETLICENSEKEY", "hooks.slack.com/services/SECRET", "tokentokentoken"):
+        assert secret not in r.text
+    fields = {f["key"]: f for f in r.json()["fields"]}
+    assert fields["license"]["value"] == "" and fields["license"]["is_set"] is True
+    assert fields["slackwebhook"]["is_set"] is True
+    assert fields["outputdir"]["value"]  # ordinary settings still come back
+    # replacing and clearing still work, and still don't echo
+    client.post("/api/settings", json={"changes": {"license": "T-NEWKEY"}})
+    r = client.get("/api/settings")
+    assert "T-NEWKEY" not in r.text
+    client.post("/api/settings", json={"changes": {"slackwebhook": ""}})
+    fields = {f["key"]: f for f in client.get("/api/settings").json()["fields"]}
+    assert fields["slackwebhook"]["is_set"] is False and fields["license"]["is_set"] is True
+    for secret in ("T-NEWKEY", "tokentokentoken"):
+        assert secret not in client.get("/api/setup").text
+
+
+def test_status_lists_every_drive_including_empty_ones(client, fake_drives):
+    fake_drives.add("/dev/sr0", serial="AAA", state="no-disc")
+    fake_drives.add("/dev/sr1", serial="BBB", state="tray-open")
+    write_status("sr1", kind="audio", drive="/dev/sr1", title="Album", status="ripping", overall_pct=5.0)
+    drives = client.get("/api/status").json()["drives"]
+    assert [(d["device"], d["state"], d["node"]) for d in drives] == [
+        ("/dev/sr0", "no-disc", web_status.NODE_NAME), ("/dev/sr1", "ripping", web_status.NODE_NAME)]
+
+
+def test_eject_and_close_an_empty_drive(client):
+    assert client.post("/api/eject", json={"drive": "/dev/sr0"}).json()["ok"]
+    assert client.post("/api/eject", json={"drive": "/dev/sr0", "action": "close"}).json()["ok"]
+    assert ejects() == ["/dev/sr0", "-t /dev/sr0"]
+    r = client.post("/api/eject", json={"drive": "/dev/sr0", "action": "explode"})
+    assert r.status_code == 400 and len(ejects()) == 2
+
+
+def test_closing_a_tray_that_cant_close(client, monkeypatch):
+    monkeypatch.setenv("FAKE_EJECT_EXIT", "1")
+    r = client.post("/api/eject", json={"drive": "/dev/sr0", "action": "close"})
+    assert r.status_code == 500 and "slot-loading" in r.json()["error"]
+
+
+def test_drive_layout_api(client, fake_drives):
+    fake_drives.add("/dev/sr0", serial="AAA")
+    fake_drives.add("/dev/sr1", serial="BBB")
+    auth.set_password("correct horse")
+    anon = TestClient(web_status.app)
+    body = {"order": ["serial:BBB", "serial:AAA"], "names": {"serial:BBB": "Top", "serial:AAA": "Bottom"}}
+    assert anon.post("/api/drives/layout", json=body).status_code == 401
+    login(client)
+    assert client.post("/api/drives/layout", json=body).json() == {"ok": True}
+    drives = client.get("/api/status").json()["drives"]
+    assert [(d["device"], d["name"]) for d in drives] == [("/dev/sr1", "Top"), ("/dev/sr0", "Bottom")]
+    r = client.post("/api/drives/layout", json={"order": [], "names": {"serial:AAA": "x" * 99}})
+    assert r.status_code == 400
+    r = client.post("/api/drives/layout", json={"node": "elsewhere", **body})
+    assert r.status_code == 404
+
+
+def test_drive_actions_are_forwarded_to_the_host_that_owns_the_drive(client, monkeypatch):
+    sent = []
+
+    async def forward(node, path, payload):
+        sent.append((node, path, payload))
+        return True, None
+    monkeypatch.setattr(web_status.cluster, "mode", "peers")
+    monkeypatch.setattr(web_status.cluster, "forward", forward)
+    client.post("/api/eject", json={"drive": "/dev/sr2", "node": "basement", "action": "close"})
+    client.post("/api/drives/layout", json={"node": "basement", "order": ["serial:X"], "names": {}})
+    assert sent == [
+        ("basement", "/api/eject", {"drive": "/dev/sr2", "node": "basement", "action": "close"}),
+        ("basement", "/api/drives/layout", {"node": "basement", "order": ["serial:X"], "names": {}}),
+    ]
+    assert ejects() == []
