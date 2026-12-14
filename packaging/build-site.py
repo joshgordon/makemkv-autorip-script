@@ -29,7 +29,8 @@ def main(out, base_url, latest):
     if leftover:
         raise SystemExit(f"unfilled placeholders in site/index.html: {leftover}")
     (out / "index.html").write_text(page)
-    shutil.copy2(ROOT / "site" / "site.css", out / "site.css")
+    for name in ("site.css", "apple-touch-icon.png", "og-image.jpg", "logo-square.svg"):
+        shutil.copy2(ROOT / "site" / name, out / name)
 
     # The dashboard's own files, exactly as the package ships them.
     if (out / "static").exists():

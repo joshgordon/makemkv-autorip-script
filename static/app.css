@@ -162,3 +162,9 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .move-btns .linkbtn { padding: 0; margin-left: auto; }
 .secret-state { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
 .secret-state .field-help { margin: 0; }
+
+/* logo */
+h1 img.brand { width: 30px; height: 30px; flex-shrink: 0; }
+.brand-link { display: inline-flex; }
+.login-title { justify-content: center; margin-bottom: 4px; }
+.login-logo { width: 240px; max-width: 100%; height: auto; }

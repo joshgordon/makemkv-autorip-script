@@ -4,13 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UltimateRip — Log in</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo-mark.svg">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
 <body x-data="loginPage()" x-cloak>
 <div class="login-box">
-  <h1><span class="dot"></span> UltimateRip</h1>
+  <h1 class="login-title"><img class="login-logo" src="/static/logo.svg" alt="UltimateRip"></h1>
   <p class="login-host" x-text="auth.node ? 'on ' + auth.node : ''"></p>
 
   <form @submit.prevent="submit()">

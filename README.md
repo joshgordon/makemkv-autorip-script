@@ -1,3 +1,5 @@
+<p align="center"><img src="static/logo.svg" alt="UltimateRip: disc extraction software" width="360"></p>
+
 # UltimateRip
 *Formerly MakeMKV-AutoRip-Script.*
 

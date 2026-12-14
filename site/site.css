@@ -7,7 +7,6 @@ code { background: #161b22; border: 1px solid #30363d; border-radius: 4px; paddi
 
 /* hero */
 .hero { padding: 88px 0 64px; text-align: center; background: radial-gradient(ellipse at top, #1b2a44 0%, #0d1117 70%); border-bottom: 1px solid #21262d; }
-.hero h1 { font-size: 3.2rem; margin: 18px 0 4px; color: #e6edf3; letter-spacing: -0.02em; }
 .lede { font-size: 1.5rem; color: #e6edf3; margin: 0 0 16px; }
 .sub { max-width: 640px; margin: 0 auto 28px; color: #8b949e; font-size: 1.08rem; }
 .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
@@ -16,14 +15,10 @@ code { background: #161b22; border: 1px solid #30363d; border-radius: 4px; paddi
 .btn.primary { background: #238636; border-color: #2ea043; color: #fff; }
 .btn.primary:hover { background: #2ea043; }
 
-/* a spinning disc */
-.disc { width: 96px; height: 96px; margin: 0 auto; border-radius: 50%; position: relative;
-  background: conic-gradient(from 0deg, #8b949e, #e6edf3, #58a6ff, #bc8cff, #3fb950, #e6edf3, #8b949e);
-  box-shadow: 0 0 40px rgba(88, 166, 255, 0.25); animation: spin 6s linear infinite; }
-.disc::after { content: ""; position: absolute; inset: 6px; border-radius: 50%; border: 1px solid rgba(13, 17, 23, 0.35); }
-.disc span { position: absolute; inset: 36px; border-radius: 50%; background: #0d1117; border: 6px solid #484f58; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .disc { animation: none; } html { scroll-behavior: auto; } }
+/* logo */
+.hero h1.logo { margin: 0 auto 8px; }
+.hero h1.logo img { width: min(420px, 85vw); height: auto; display: block; margin: 0 auto; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 /* sections */
 section.wrap { padding-top: 64px; }
@@ -55,6 +50,5 @@ footer { padding: 48px 24px 64px; color: #6e7681; font-size: 0.88rem; border-top
 
 @media (max-width: 640px) {
   .hero { padding: 56px 0 40px; }
-  .hero h1 { font-size: 2.4rem; }
   .frame iframe { height: 640px; }
 }

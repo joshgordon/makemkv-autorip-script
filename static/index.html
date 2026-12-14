@@ -4,13 +4,14 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>UltimateRip Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo-mark.svg">
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js"></script>
 <script defer src="/static/vendor/alpine.min.js"></script>
 </head>
 <body x-data="dashboard()" x-cloak>
 <header class="topbar">
-  <h1><span class="dot"></span> UltimateRip Dashboard</h1>
+  <h1><img class="brand" src="/static/logo-mark.svg" alt=""> UltimateRip Dashboard <span class="dot" title="live"></span></h1>
   <nav class="topnav">
     <a href="/settings" class="navlink" x-show="auth.can_act">Settings</a>
     <a href="/login" class="navlink" x-show="auth.password_set && !auth.logged_in">Log in</a>
