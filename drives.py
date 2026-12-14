@@ -62,7 +62,6 @@ class Watcher:
 
     # how long to wait before polling again, per state
     DELAYS: ClassVar[dict] = {DISC_OK: 10, NOT_READY: 5, TRAY_OPEN: 5, NO_DISC: 15, NO_INFO: 5}
-    QUIET_AFTER = 3  # stop repeating "tray open"/"tray empty" after this many
 
     def __init__(self, drive, drives, rip, poll_scale=1.0):
         self.drive = drive
@@ -72,14 +71,14 @@ class Watcher:
         self.ripping = False
 
     async def run(self):
-        repeats = {}
+        last = None  # idle states are logged once each time they're entered
         while True:
             state = await asyncio.to_thread(self.drives.status, self.drive)
             if state == GONE:
                 log.warning("%s: drive disappeared, no longer watching it", self.drive)
                 return
             if state == DISC_OK:
-                repeats.clear()
+                last = None
                 log.info("%s: disc is ready", self.drive)
                 self.ripping = True
                 try:
@@ -94,16 +93,13 @@ class Watcher:
             elif state == NOT_READY:
                 log.info("%s: waiting for the drive to be ready", self.drive)
             elif state in (TRAY_OPEN, NO_DISC):
-                n = repeats.get(state, 0)
-                if n < self.QUIET_AFTER:
-                    if state == TRAY_OPEN:
-                        log.info("%s: tray is open", self.drive)
-                    else:
-                        log.warning("%s: tray is closed but empty", self.drive)
-                repeats = {state: n + 1}
+                if state != last:
+                    what = "tray is open" if state == TRAY_OPEN else "empty, waiting for a disc"
+                    log.info("%s: %s", self.drive, what)
+                last = state
             else:
                 log.error("%s: drive won't report its status, ejecting", self.drive)
-                repeats.clear()
+                last = None
                 await self.drives.eject(self.drive)
             await asyncio.sleep(self.DELAYS.get(state, 5) * self.scale)
 

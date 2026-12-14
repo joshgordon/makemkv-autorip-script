@@ -49,10 +49,12 @@ def test_rips_when_a_disc_is_ready():
     assert ripped == ["/dev/sr0"]
 
 
-def test_tray_messages_stop_repeating(caplog):
+def test_idle_states_are_logged_once_per_change_at_info(caplog):
     caplog.set_level("INFO")
-    run_watcher({"/dev/sr0": [D.TRAY_OPEN]}, seconds=0.3)
-    assert sum("tray is open" in r.message for r in caplog.records) == D.Watcher.QUIET_AFTER
+    run_watcher({"/dev/sr0": [D.NO_DISC, D.NO_DISC, D.NO_DISC, D.TRAY_OPEN, D.TRAY_OPEN, D.NO_DISC]}, seconds=0.3)
+    msgs = [(r.levelname, r.message) for r in caplog.records if r.message.startswith("/dev/sr0: ")]
+    assert msgs == [("INFO", "/dev/sr0: empty, waiting for a disc"), ("INFO", "/dev/sr0: tray is open"),
+                    ("INFO", "/dev/sr0: empty, waiting for a disc")]
 
 
 def test_drive_that_will_not_report_is_ejected_without_spinning():
