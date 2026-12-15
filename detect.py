@@ -4,14 +4,19 @@
   video    DVD-Video, Blu-ray (BDMV) or HD DVD folder structure
   data     readable filesystem without a video structure (includes VCDs,
            which MakeMKV can't rip)
-  unknown  let MakeMKV decide: the filesystem couldn't be listed, or it's a
-           DVD/Blu-ray whose listing didn't show video folders. Listing tools
-           don't always read the UDF 2.50 that commercial Blu-rays use, so a
-           missing BDMV there isn't proof of a data disc. MakeMKV hands discs
-           with no video titles back to the data ripper.
+  unknown  let MakeMKV decide: the filesystem couldn't be listed, it's a
+           DVD/Blu-ray whose listing didn't show video folders, or udev never
+           said what the media is. Listing tools don't always read the UDF
+           2.50 that commercial Blu-rays use, so a missing BDMV there isn't
+           proof of a data disc. MakeMKV hands discs with no video titles back
+           to the data ripper, so guessing "unknown" wrongly costs a scan,
+           while guessing "data" wrongly costs a whole-disc image.
 """
 
+import asyncio
+import os
 import re
+import stat
 
 from common import have, log, output, udev_props
 
@@ -22,11 +27,59 @@ _ISO_VIDEO = re.compile(r"^/({})(/|;|$)".format("|".join(VIDEO_DIRS)), re.I | re
 # 7z l prints a table whose last column is the path, e.g. "BDMV" or "BDMV/index.bdmv"
 _7Z_VIDEO = re.compile(r"(^|\s)({})([/\\]|$)".format("|".join(VIDEO_DIRS)), re.I | re.M)
 _TRACK_LINE = re.compile(r"^ +\d+\. ", re.M)
+# 7z l's header names the format it opened. Without -t it scans the device for
+# anything it can open, and on a Blu-ray it can't read as UDF it finds an
+# archive inside the disc instead (the Java menus' JAR), so only a disc
+# filesystem's listing says anything about the disc.
+_7Z_TYPE = re.compile(r"^Type = (\S+)", re.M)
+_7Z_DISC_TYPES = ("udf", "iso")
 _VIDEO_MEDIA = ("ID_CDROM_MEDIA_DVD", "ID_CDROM_MEDIA_BD", "ID_CDROM_MEDIA_HDDVD")
+
+
+# How long to wait for udev to describe newly inserted media.
+MEDIA_WAIT = 20
 
 
 def is_dvd_or_bd(props):
     return any(k.startswith(_VIDEO_MEDIA) for k in props)
+
+
+def is_block_device(path):
+    try:
+        return stat.S_ISBLK(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def media_known(props):
+    return props.get("ID_CDROM_MEDIA") == "1"
+
+
+async def media_props(drive, wait=None):
+    """udev properties of the drive, once udev has looked at the disc. The
+    drive can report a disc ready before udev's cdrom_id has run on it, and
+    until then the properties say nothing about the media. Image files never
+    get media properties, so they're returned as they are."""
+    props = udev_props(drive)
+    if media_known(props) or not is_block_device(drive):
+        return props
+    log.info("%s: waiting for udev to identify the disc", drive)
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + (MEDIA_WAIT if wait is None else wait)
+    while True:
+        if have("udevadm"):
+            await output("udevadm", "settle", "--timeout=5", timeout=10)
+        props = udev_props(drive)
+        if media_known(props) or loop.time() >= deadline:
+            return props
+        await asyncio.sleep(1)
+
+
+def seven_zip_disc_listing(listing):
+    """True if a 7z listing is of a disc filesystem (UDF or ISO9660), not of
+    some archive 7z found inside the disc."""
+    m = _7Z_TYPE.search(listing)
+    return bool(m) and m.group(1).lower() in _7Z_DISC_TYPES
 
 
 async def has_audio_tracks(drive, props):
@@ -52,7 +105,7 @@ async def detect(drive):
 
 async def _detect(drive):
     """(kind, reason)"""
-    props = udev_props(drive)
+    props = await media_props(drive)
     audio = await has_audio_tracks(drive, props)
     if audio:
         return "audio", "audio tracks"
@@ -78,7 +131,7 @@ async def _detect(drive):
         if have(tool):
             for args in (["-tudf"], []):
                 rc, listing = await output(tool, "l", *args, drive, timeout=180)
-                if rc == 0:
+                if rc == 0 and seven_zip_disc_listing(listing):
                     if _7Z_VIDEO.search(listing):
                         return "video", f"video folder in the {tool} listing"
                     seven_says_data = True
@@ -90,4 +143,6 @@ async def _detect(drive):
         return "unknown", "couldn't list the filesystem"
     if is_dvd_or_bd(props):
         return "unknown", "DVD/Blu-ray with no video folder in the listing; MakeMKV will check"
+    if is_block_device(drive) and not media_known(props):
+        return "unknown", "udev hasn't said what the media is; MakeMKV will check"
     return "data", "filesystem without video folders"
